@@ -3,7 +3,8 @@
 // rounding. Each weight is rounded toward zero on the 1e-6 grid, so the gross never passes 1.
 const GRID = 1000000;
 
-const towardZero = (w) => {
+/** Round a weight toward zero on the 1e-6 grid (exported: the lazy step in index.js rounds the same way). */
+export const towardZero = (w) => {
   const q = Math.trunc(w * GRID);
   return q === 0 ? 0 : q / GRID;
 };
