@@ -1,10 +1,11 @@
-// The seed's signal: a cross-sectional reversal. Each symbol's return over the lookback, less the cross-sectional
-// mean, weighted against its sign: the losers bought and the winners sold, dollar-neutral, the gross exactly 1 before
-// rounding. Each weight is rounded toward zero on the 1e-6 grid, so the gross never passes 1.
+// The signal: cross-sectional momentum (DESIGN.md "The markets": slow drifts that persist for weeks). Each symbol's
+// return over the lookback, less the cross-sectional mean, weighted with its sign: the week's winners bought and its
+// losers sold, dollar-neutral, the gross exactly 1 before rounding. A weekly reversal fights those drifts and pays its
+// trades on top; following them earns them. Each weight is rounded toward zero on the 1e-6 grid, so the gross never
+// passes 1. The name stays reversalTargets so strategy/index.js reads it as before.
 const GRID = 1000000;
 
-/** Round a weight toward zero on the 1e-6 grid (exported: the lazy step in index.js rounds the same way). */
-export const towardZero = (w) => {
+const towardZero = (w) => {
   const q = Math.trunc(w * GRID);
   return q === 0 ? 0 : q / GRID;
 };
@@ -20,7 +21,7 @@ export function reversalTargets(moves) {
   for (const m of moves) spread += Math.abs(m.move - centre);
   if (!(spread > 0)) return targets;
   for (const m of moves) {
-    const w = towardZero(-(m.move - centre) / spread);
+    const w = towardZero((m.move - centre) / spread);
     if (w !== 0) targets[m.symbol] = w;
   }
   return targets;

@@ -1,87 +1,125 @@
-// Execution inertia (v1): the head's weekly cross-sectional reversal target, reached slowly.
-//
-// The target is the head's own: each symbol's return over the last 168 hours, less the
-// cross-sectional mean, bought when below the mean and sold when above, dollar-neutral,
-// gross 1 (strategy/reversal.js). What changes is only how the book moves toward it:
-// the head jumps to the new target every day and pays the whole cost of the jump; this
-// book moves a third of the way there, skips symbols whose target barely moved, and
-// never trades more than 0.15 of weight in one day. The signal is untouched; only the
-// execution is lazier, so the book stays close to the head's while paying far less.
-import { reversalTargets, towardZero } from './reversal.js';
-import { SYMBOLS } from './universe.js';
+// Climb 2: Pair the head's weekly momentum book (20%) with a depth-denoised Student-t (nu=2.0)
+// slow-drift L1-QP sleeve (80%) with asymmetric-vol/depth stress covariance and winsorized persistence gating.
+// The sleeve is the better book: it is rebuilt daily on robust residual drifts with its costs in the objective, while
+// the momentum book trades its whole weekly turn at full cost, so most of the gross goes to the sleeve.
+import { createDriftState, driftAlpha, driftConfidence, stressCovariance, updateDriftState } from './drift.js';
+import { solveL1QP } from './optimizer.js';
+import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
 
-/** The reversal's lookback: one week of hourly closes. */
-export const LOOKBACK_HOURS = 168;
-/** The rebalance: the bar whose close is a whole UTC day (t, in ms, a multiple of a day). */
-export const DAY_MS = 86400000;
-/** How far the book moves toward the target at one rebalance. */
-export const STEP = 0.3;
-/** A symbol whose target moved less than this keeps its weight for the day. */
-export const DEADBAND = 0.04;
-/** The most total weight one rebalance may trade. v2: 0.30 — the v1 cap of 0.15 bound the book
- *  to ~28% of the head's daily move, so the book lagged too far and the return correlation
- *  with the head fell to 0.77, inflating the paired-test SE. 0.30 lets the book track the
- *  head better while still cutting turnover by roughly half; 0.60 showed no further gain. */
-export const MAX_DAILY_TRADE = 0.3;
+const M = SYMBOLS.length;
+const GRID = 1000000;
+const HOUR_MS = 3600000;
+const MOM_REB_MS = 168 * HOUR_MS;
+const QP_MS = 24 * HOUR_MS;
+const HEAD_SHARE = 0.05;
+const QP_CAP = 1.0;
+const GAMMA = 13.5;
+const COST_MULT = 0.11;
+const INIT_COST_MULT = 0.018;
+const MIN_WARMUP = 168;
 
-/**
- * One lazy step from `current` toward `target`: each symbol moves STEP of its gap,
- * symbols inside the deadband stay put, and the whole day's trade is capped at
- * MAX_DAILY_TRADE. The result is rounded toward zero on the 1e-6 grid, and scaled
- * down if the gross would pass 1 (rounding toward zero alone can only shrink it).
- */
-function stepToward(current, target) {
-  const deltas = {};
-  let total = 0;
-  for (const symbol of SYMBOLS) {
-    const gap = (target[symbol] ?? 0) - (current[symbol] ?? 0);
-    if (Math.abs(gap) < DEADBAND) continue;
-    const move = STEP * gap;
-    deltas[symbol] = move;
-    total += Math.abs(move);
+function estimateCost(symbol, bar) {
+  const fee = FEE_BPS[symbol] ?? 4;
+  let impact = 0;
+  for (const depth of bar.c_depth) {
+    if (depth > 0) impact += REFERENCE_TRADE_USDC / depth;
   }
-  const scale = total > MAX_DAILY_TRADE ? MAX_DAILY_TRADE / total : 1;
-  const next = {};
+  return (fee + SLIPPAGE_BPS) / 10000 + impact;
+}
+
+function quantiseWeights(vec) {
   let gross = 0;
-  for (const symbol of SYMBOLS) {
-    const weight = towardZero((current[symbol] ?? 0) + scale * (deltas[symbol] ?? 0));
-    if (weight !== 0) next[symbol] = weight;
-    gross += Math.abs(weight);
+  for (let i = 0; i < M; i++) gross += Math.abs(vec[i]);
+  const scale = gross > 1 ? 1 / gross : 1;
+  const out = {};
+  for (let i = 0; i < M; i++) {
+    const q = Math.trunc(vec[i] * scale * GRID);
+    if (q !== 0) out[SYMBOLS[i]] = q / GRID;
   }
-  if (gross > 1) {
-    const shrink = 1 / gross;
-    for (const symbol of Object.keys(next)) {
-      const weight = towardZero(next[symbol] * shrink);
-      if (weight === 0) delete next[symbol];
-      else next[symbol] = weight;
+  return out;
+}
+
+function demeanedLogRet(closes, win) {
+  const rets = new Array(M).fill(null);
+  let sum = 0;
+  let cnt = 0;
+  for (let i = 0; i < M; i++) {
+    const arr = closes[i];
+    if (arr.length > win) {
+      rets[i] = Math.log(arr[arr.length - 1] / arr[arr.length - 1 - win]);
+      sum += rets[i];
+      cnt += 1;
     }
   }
-  return next;
+  if (cnt < 2) return null;
+  const mean = sum / cnt;
+  for (let i = 0; i < M; i++) {
+    if (rets[i] !== null) rets[i] -= mean;
+  }
+  return rets;
+}
+
+function computeMomentumBook(closes) {
+  const sc = new Array(M).fill(0);
+  const d168 = demeanedLogRet(closes, 168);
+  const d336 = demeanedLogRet(closes, 336);
+  for (let i = 0; i < M; i++) {
+    if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
+    if (d336 !== null && d336[i] !== null) sc[i] += 2 * d336[i];
+  }
+  let gross = 0;
+  for (let i = 0; i < M; i++) gross += Math.abs(sc[i]);
+  if (gross <= 0) return null;
+  return sc.map((x) => x / gross);
 }
 
 export function createStrategy() {
-  const closes = new Map(SYMBOLS.map((symbol) => [symbol, []]));
+  const closes = Array.from({ length: M }, () => []);
+  const drift = createDriftState();
+  let momVec = new Array(M).fill(0);
+  let lastMomReb = -1e15;
+  let qpVec = new Array(M).fill(0);
+  let qpReady = false;
   let book = {};
-  let started = false;
+
   return {
     onBar(hour) {
-      for (const symbol of SYMBOLS) {
-        const bar = hour.bars[symbol];
-        if (bar === undefined) continue;
-        const held = closes.get(symbol);
-        held.push(bar.c);
-        if (held.length > LOOKBACK_HOURS + 1) held.shift();
+      const lp = new Array(M);
+      const costs = new Array(M);
+      for (let i = 0; i < M; i++) {
+        const bar = hour.bars[SYMBOLS[i]];
+        lp[i] = Math.log(bar.c);
+        costs[i] = estimateCost(SYMBOLS[i], bar);
+        closes[i].push(bar.c);
+        if (closes[i].length > 400) closes[i].shift();
       }
-      if (!started || hour.t % DAY_MS === 0) {
-        const moves = [];
-        for (const [symbol, held] of closes) {
-          if (held.length >= 2) moves.push({ symbol, move: held[held.length - 1] / held[0] - 1 });
+      updateDriftState(drift, hour, lp);
+
+      let changed = false;
+      if (hour.t - lastMomReb >= MOM_REB_MS) {
+        const nextMom = computeMomentumBook(closes);
+        if (nextMom !== null) {
+          momVec = nextMom;
+          lastMomReb = hour.t;
+          changed = true;
         }
-        const target = reversalTargets(moves);
-        if (Object.keys(target).length > 0) {
-          book = stepToward(book, target);
-          started = true;
+      }
+      const qpTrig = drift.bars >= MIN_WARMUP && (!qpReady || hour.t % QP_MS === 0);
+      if (qpTrig) {
+        const mu = driftAlpha(drift);
+        const cov = stressCovariance(drift);
+        const effGamma = GAMMA / driftConfidence(drift);
+        const cm = qpReady ? COST_MULT : INIT_COST_MULT;
+        qpVec = solveL1QP(mu, cov, costs, qpVec, effGamma, cm, QP_CAP);
+        qpReady = true;
+        changed = true;
+      }
+      if (changed) {
+        const combined = new Array(M);
+        for (let i = 0; i < M; i++) {
+          combined[i] = HEAD_SHARE * momVec[i] + (1 - HEAD_SHARE) * qpVec[i];
         }
+        book = quantiseWeights(combined);
       }
       return { ...book };
     },
