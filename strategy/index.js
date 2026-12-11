@@ -1,35 +1,125 @@
-const SYMBOLS=['CBBTC','FARTCOIN','JITOSOL','POPCAT','RAY','SOL','WETH','WIF'];
-const GRID=1000000;
-const tz=(w)=>{const q=Math.trunc(w*GRID);return q===0?0:q/GRID;};
+// Climb 1: Pair the head's weekly momentum book (63%) with a depth-denoised Student-t (nu=2.0)
+// slow-drift L1-QP sleeve (37%) with asymmetric-vol/depth stress covariance and winsorized persistence gating.
+import { createDriftState, driftAlpha, driftConfidence, stressCovariance, updateDriftState } from './drift.js';
+import { solveL1QP } from './optimizer.js';
+import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
 
-const W168=1,W336=2,REB_H=168,BAND=0.0;
-export function createStrategy() {
- const closes = new Map(SYMBOLS.map(s => [s, []]));
- let book = {}; let lastReb = -1e15;
- const lret = (h, n) => { if (h.length <= n) return null; return Math.log(h[h.length-1] / h[h.length-1-n]); };
- const dem = (win) => {
-   const rets = {}; let tot = 0, n = 0;
-   for (const s of SYMBOLS) { const r = lret(closes.get(s), win); if (r !== null) { rets[s] = r; tot += r; n++; } }
-   if (n < 2) return null;
-   const c = tot / n; const out = {};
-   for (const s in rets) out[s] = rets[s] - c;
-   return out;
- };
- return { onBar(hour) {
-  for (const s of SYMBOLS) { const b = hour.bars[s]; if (!b) continue; const h = closes.get(s); h.push(b.c); if (h.length > 400) h.shift(); }
-  const t = hour.t;
-  if (t - lastReb >= REB_H * 3600000) {
-   const sc = {}; for (const s of SYMBOLS) sc[s] = 0;
-   const d168 = dem(168), d336 = dem(336);
-   if (d168) for (const s in d168) sc[s] += W168 * d168[s];
-   if (d336) for (const s in d336) sc[s] += W336 * d336[s];
-   let g = 0; for (const k in sc) g += Math.abs(sc[k]);
-   if (g > 0) {
-     const nb = {}; for (const k in sc) { const w = tz(sc[k]/g); if (w) nb[k] = w; }
-     let diff = 0; for (const k of SYMBOLS) diff += Math.abs((nb[k]||0) - (book[k]||0));
-     if (diff >= BAND || Object.keys(book).length === 0) { book = nb; lastReb = t; }
-   }
+const M = SYMBOLS.length;
+const GRID = 1000000;
+const HOUR_MS = 3600000;
+const MOM_REB_MS = 168 * HOUR_MS;
+const QP_MS = 24 * HOUR_MS;
+const HEAD_SHARE = 0.63;
+const QP_CAP = 1.0;
+const GAMMA = 13.5;
+const COST_MULT = 0.11;
+const INIT_COST_MULT = 0.018;
+const MIN_WARMUP = 168;
+
+function estimateCost(symbol, bar) {
+  const fee = FEE_BPS[symbol] ?? 4;
+  let impact = 0;
+  for (const depth of bar.c_depth) {
+    if (depth > 0) impact += REFERENCE_TRADE_USDC / depth;
   }
-  return { ...book };
- } };
+  return (fee + SLIPPAGE_BPS) / 10000 + impact;
+}
+
+function quantiseWeights(vec) {
+  let gross = 0;
+  for (let i = 0; i < M; i++) gross += Math.abs(vec[i]);
+  const scale = gross > 1 ? 1 / gross : 1;
+  const out = {};
+  for (let i = 0; i < M; i++) {
+    const q = Math.trunc(vec[i] * scale * GRID);
+    if (q !== 0) out[SYMBOLS[i]] = q / GRID;
+  }
+  return out;
+}
+
+function demeanedLogRet(closes, win) {
+  const rets = new Array(M).fill(null);
+  let sum = 0;
+  let cnt = 0;
+  for (let i = 0; i < M; i++) {
+    const arr = closes[i];
+    if (arr.length > win) {
+      rets[i] = Math.log(arr[arr.length - 1] / arr[arr.length - 1 - win]);
+      sum += rets[i];
+      cnt += 1;
+    }
+  }
+  if (cnt < 2) return null;
+  const mean = sum / cnt;
+  for (let i = 0; i < M; i++) {
+    if (rets[i] !== null) rets[i] -= mean;
+  }
+  return rets;
+}
+
+function computeMomentumBook(closes) {
+  const sc = new Array(M).fill(0);
+  const d168 = demeanedLogRet(closes, 168);
+  const d336 = demeanedLogRet(closes, 336);
+  for (let i = 0; i < M; i++) {
+    if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
+    if (d336 !== null && d336[i] !== null) sc[i] += 2 * d336[i];
+  }
+  let gross = 0;
+  for (let i = 0; i < M; i++) gross += Math.abs(sc[i]);
+  if (gross <= 0) return null;
+  return sc.map((x) => x / gross);
+}
+
+export function createStrategy() {
+  const closes = Array.from({ length: M }, () => []);
+  const drift = createDriftState();
+  let momVec = new Array(M).fill(0);
+  let lastMomReb = -1e15;
+  let qpVec = new Array(M).fill(0);
+  let qpReady = false;
+  let book = {};
+
+  return {
+    onBar(hour) {
+      const lp = new Array(M);
+      const costs = new Array(M);
+      for (let i = 0; i < M; i++) {
+        const bar = hour.bars[SYMBOLS[i]];
+        lp[i] = Math.log(bar.c);
+        costs[i] = estimateCost(SYMBOLS[i], bar);
+        closes[i].push(bar.c);
+        if (closes[i].length > 400) closes[i].shift();
+      }
+      updateDriftState(drift, hour, lp);
+
+      let changed = false;
+      if (hour.t - lastMomReb >= MOM_REB_MS) {
+        const nextMom = computeMomentumBook(closes);
+        if (nextMom !== null) {
+          momVec = nextMom;
+          lastMomReb = hour.t;
+          changed = true;
+        }
+      }
+      const qpTrig = drift.bars >= MIN_WARMUP && (!qpReady || hour.t % QP_MS === 0);
+      if (qpTrig) {
+        const mu = driftAlpha(drift);
+        const cov = stressCovariance(drift);
+        const effGamma = GAMMA / driftConfidence(drift);
+        const cm = qpReady ? COST_MULT : INIT_COST_MULT;
+        qpVec = solveL1QP(mu, cov, costs, qpVec, effGamma, cm, QP_CAP);
+        qpReady = true;
+        changed = true;
+      }
+      if (changed) {
+        const combined = new Array(M);
+        for (let i = 0; i < M; i++) {
+          combined[i] = HEAD_SHARE * momVec[i] + (1 - HEAD_SHARE) * qpVec[i];
+        }
+        book = quantiseWeights(combined);
+      }
+      return { ...book };
+    },
+  };
 }
