@@ -1,42 +1,35 @@
-// The shared strategy (DESIGN.md "The strategy contract"). createStrategy() is called once; onBar(hour) once per
-// closed hour, in order, with that hour's bar of every symbol and nothing later; it answers target weights that fill
-// at the next hour's open. State lives in this closure.
-//
-// The seed head (DESIGN.md "The seed head"): a weekly cross-sectional reversal over the eight pools, rebalanced once a
-// day. At the first hour it can (two closes held) and then at each bar closing at 00:00 UTC, it takes each symbol's
-// return over the last LOOKBACK_HOURS hours (as many as it holds, up to that) and buys the losers and sells the
-// winners, dollar-neutral, gross 1 (strategy/reversal.js). Between rebalances it answers the same book, so it trades
-// once a day, entries and exits alike; its trades still pay the whole cost every day, with no band and no regard for
-// a pool's depth.
-import { reversalTargets } from './reversal.js';
-import { SYMBOLS } from './universe.js';
+const SYMBOLS=['CBBTC','FARTCOIN','JITOSOL','POPCAT','RAY','SOL','WETH','WIF'];
+const GRID=1000000;
+const tz=(w)=>{const q=Math.trunc(w*GRID);return q===0?0:q/GRID;};
 
-/** The reversal's lookback: one week of hourly closes. */
-export const LOOKBACK_HOURS = 168;
-/** The rebalance: the bar whose close is a whole UTC day (t, in ms, a multiple of a day). */
-export const DAY_MS = 86400000;
-
+const W168=1,W336=2,REB_H=168,BAND=0.0;
 export function createStrategy() {
-  const closes = new Map(SYMBOLS.map((symbol) => [symbol, []]));
-  let book = null;
-  return {
-    onBar(hour) {
-      for (const symbol of SYMBOLS) {
-        const bar = hour.bars[symbol];
-        if (bar === undefined) continue;
-        const held = closes.get(symbol);
-        held.push(bar.c);
-        if (held.length > LOOKBACK_HOURS + 1) held.shift();
-      }
-      if (book === null || hour.t % DAY_MS === 0) {
-        const moves = [];
-        for (const [symbol, held] of closes) {
-          if (held.length >= 2) moves.push({ symbol, move: held[held.length - 1] / held[0] - 1 });
-        }
-        const next = reversalTargets(moves);
-        if (Object.keys(next).length > 0) book = next;
-      }
-      return { ...book };
-    },
-  };
+ const closes = new Map(SYMBOLS.map(s => [s, []]));
+ let book = {}; let lastReb = -1e15;
+ const lret = (h, n) => { if (h.length <= n) return null; return Math.log(h[h.length-1] / h[h.length-1-n]); };
+ const dem = (win) => {
+   const rets = {}; let tot = 0, n = 0;
+   for (const s of SYMBOLS) { const r = lret(closes.get(s), win); if (r !== null) { rets[s] = r; tot += r; n++; } }
+   if (n < 2) return null;
+   const c = tot / n; const out = {};
+   for (const s in rets) out[s] = rets[s] - c;
+   return out;
+ };
+ return { onBar(hour) {
+  for (const s of SYMBOLS) { const b = hour.bars[s]; if (!b) continue; const h = closes.get(s); h.push(b.c); if (h.length > 400) h.shift(); }
+  const t = hour.t;
+  if (t - lastReb >= REB_H * 3600000) {
+   const sc = {}; for (const s of SYMBOLS) sc[s] = 0;
+   const d168 = dem(168), d336 = dem(336);
+   if (d168) for (const s in d168) sc[s] += W168 * d168[s];
+   if (d336) for (const s in d336) sc[s] += W336 * d336[s];
+   let g = 0; for (const k in sc) g += Math.abs(sc[k]);
+   if (g > 0) {
+     const nb = {}; for (const k in sc) { const w = tz(sc[k]/g); if (w) nb[k] = w; }
+     let diff = 0; for (const k of SYMBOLS) diff += Math.abs((nb[k]||0) - (book[k]||0));
+     if (diff >= BAND || Object.keys(book).length === 0) { book = nb; lastReb = t; }
+   }
+  }
+  return { ...book };
+ } };
 }
