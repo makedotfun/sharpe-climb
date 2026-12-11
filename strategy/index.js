@@ -1,5 +1,7 @@
-// Climb 1: Pair the head's weekly momentum book (63%) with a depth-denoised Student-t (nu=2.0)
-// slow-drift L1-QP sleeve (37%) with asymmetric-vol/depth stress covariance and winsorized persistence gating.
+// Climb 2: Pair the head's weekly momentum book (20%) with a depth-denoised Student-t (nu=2.0)
+// slow-drift L1-QP sleeve (80%) with asymmetric-vol/depth stress covariance and winsorized persistence gating.
+// The sleeve is the better book: it is rebuilt daily on robust residual drifts with its costs in the objective, while
+// the momentum book trades its whole weekly turn at full cost, so most of the gross goes to the sleeve.
 import { createDriftState, driftAlpha, driftConfidence, stressCovariance, updateDriftState } from './drift.js';
 import { solveL1QP } from './optimizer.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
@@ -9,7 +11,7 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const HEAD_SHARE = 0.63;
+const HEAD_SHARE = 0.2;
 const QP_CAP = 1.0;
 const GAMMA = 13.5;
 const COST_MULT = 0.11;
