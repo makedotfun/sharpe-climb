@@ -1,20 +1,33 @@
-// The shared strategy (DESIGN.md "The strategy contract"). createStrategy() is called once; onBar(hour) once per
-// closed hour, in order, with that hour's bar of every symbol and nothing later; it answers target weights that fill
-// at the next hour's open. State lives in this closure.
-//
-// The seed head (DESIGN.md "The seed head"): a weekly cross-sectional reversal over the eight pools, rebalanced once a
-// day. At the first hour it can (two closes held) and then at each bar closing at 00:00 UTC, it takes each symbol's
-// return over the last LOOKBACK_HOURS hours (as many as it holds, up to that) and buys the losers and sells the
-// winners, dollar-neutral, gross 1 (strategy/reversal.js). Between rebalances it answers the same book, so it trades
-// once a day, entries and exits alike; its trades still pay the whole cost every day, with no band and no regard for
-// a pool's depth.
 import { reversalTargets } from './reversal.js';
 import { SYMBOLS } from './universe.js';
 
-/** The reversal's lookback: one week of hourly closes. */
-export const LOOKBACK_HOURS = 168;
-/** The rebalance: the bar whose close is a whole UTC day (t, in ms, a multiple of a day). */
+export const LOOKBACK_HOURS = 720;
 export const DAY_MS = 86400000;
+const REBAL_EVERY_MS = 7 * DAY_MS;
+const BAND = 0.50;
+
+// Cross-sectional momentum: the head's reversal targets, sign-flipped.
+// reversalTargets buys the past losers and sells the past winners;
+// negating every weight buys the winners and sells the losers instead.
+function momentumTargets(closes) {
+  const moves = [];
+  for (const [symbol, held] of closes) {
+    if (held.length >= 2) {
+      moves.push({ symbol, move: held[held.length - 1] / held[0] - 1 });
+    }
+  }
+  const targets = reversalTargets(moves);
+  for (const symbol of Object.keys(targets)) targets[symbol] = -targets[symbol];
+  return targets;
+}
+
+// Total absolute change between two books, over the union of their symbols.
+function totalChange(from, to) {
+  let diff = 0;
+  const keys = new Set([...Object.keys(from), ...Object.keys(to)]);
+  for (const symbol of keys) diff += Math.abs((to[symbol] || 0) - (from[symbol] || 0));
+  return diff;
+}
 
 export function createStrategy() {
   const closes = new Map(SYMBOLS.map((symbol) => [symbol, []]));
@@ -28,13 +41,11 @@ export function createStrategy() {
         held.push(bar.c);
         if (held.length > LOOKBACK_HOURS + 1) held.shift();
       }
-      if (book === null || hour.t % DAY_MS === 0) {
-        const moves = [];
-        for (const [symbol, held] of closes) {
-          if (held.length >= 2) moves.push({ symbol, move: held[held.length - 1] / held[0] - 1 });
-        }
-        const next = reversalTargets(moves);
-        if (Object.keys(next).length > 0) book = next;
+      if (book === null || hour.t % REBAL_EVERY_MS === 0) {
+        const next = momentumTargets(closes);
+        const adopt = Object.keys(next).length > 0
+          && (book === null || totalChange(book, next) >= BAND);
+        if (adopt) book = next;
       }
       return { ...book };
     },
