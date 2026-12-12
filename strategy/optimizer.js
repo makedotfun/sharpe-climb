@@ -58,13 +58,18 @@ function projectGross(w, maxGross) {
   }
 }
 
-function coordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2) {
-  const a = (1 + l2) * gamma * cov[i][i];
-  if (a <= 1e-12) return;
+function coordRhs(w, i, mu, cov, wPrev, gamma, l2) {
   let b = mu[i] + l2 * gamma * cov[i][i] * wPrev[i];
   for (let j = 0; j < w.length; j++) {
     if (j !== i) b -= gamma * cov[i][j] * (w[j] + l2 * (w[j] - wPrev[j]));
   }
+  return b;
+}
+
+function coordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2) {
+  const a = (1 + l2) * gamma * cov[i][i];
+  if (a <= 1e-12) return;
+  const b = coordRhs(w, i, mu, cov, wPrev, gamma, l2);
   const c = costMult * kappa[i];
   const w0 = wPrev[i];
   const grad = a * w0 - b;
@@ -87,4 +92,62 @@ export function solveL1QP(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2En
     projectGross(w, maxGross);
   }
   return w;
+}
+
+function exactCoordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2, lam) {
+  const w0 = wPrev[i];
+  const a = (1 + l2) * gamma * cov[i][i];
+  if (a <= 1e-12) return;
+  const b = coordRhs(w, i, mu, cov, wPrev, gamma, l2);
+  const c = costMult * kappa[i];
+  let bestX = w0;
+  let bestObj = 0.5 * a * w0 * w0 - b * w0 + lam * Math.abs(w0);
+  const candidates = [0, (b - c - lam) / a, (b + c - lam) / a, (b - c + lam) / a, (b + c + lam) / a];
+  for (let k = 0; k < candidates.length; k++) {
+    const xc = Math.max(-maxGross, Math.min(maxGross, candidates[k]));
+    const obj = 0.5 * a * xc * xc - b * xc + c * Math.abs(xc - w0) + lam * Math.abs(xc);
+    if (obj < bestObj) {
+      bestObj = obj;
+      bestX = xc;
+    }
+  }
+  w[i] = bestX;
+}
+
+function solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, lam, init, iters) {
+  const n = mu.length;
+  const w = init.slice();
+  for (let iter = 0; iter < iters; iter++) {
+    for (let i = 0; i < n; i++) {
+      const l2 = Math.abs(w[i]) < Math.abs(wPrev[i]) ? l2Exit : l2Enter;
+      exactCoordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2, lam);
+    }
+  }
+  let gross = 0;
+  for (let i = 0; i < n; i++) gross += Math.abs(w[i]);
+  return { w, gross };
+}
+
+/** Solve exact Lagrangian dual L1-cost + asymmetric L2-damped QP under ||w||_1 <= maxGross. */
+export function solveL1QPExact(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter = 0, l2Exit = l2Enter) {
+  const r0 = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, 0, wPrev, 20);
+  if (r0.gross <= maxGross + 1e-7) return r0.w;
+  let lo = 0;
+  let hi = 0.002;
+  let rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, r0.w, 12);
+  for (let k = 0; k < 10 && rHi.gross > maxGross; k++) {
+    hi *= 2.5;
+    rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, rHi.w, 10);
+  }
+  let bestW = rHi.w;
+  for (let k = 0; k < 10; k++) {
+    const mid = 0.5 * (lo + hi);
+    const rm = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, mid, bestW, 10);
+    if (rm.gross > maxGross) lo = mid;
+    else {
+      hi = mid;
+      bestW = rm.w;
+    }
+  }
+  return solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, bestW, 15).w;
 }

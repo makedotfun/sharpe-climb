@@ -1,5 +1,7 @@
 // Daily cost-aware multi-sleeve portfolio strategy with causal return and risk estimation.
 import { anchorAlpha, anchorConfidence, createAnchorState, updateAnchorState } from './anchor.js';
+import { applyAdaptiveBand, stepChallengerQP } from './challenger.js';
+import { createChallengerState, snapshotPreDrift, updateChallengerState } from './challenger-state.js';
 import { createDriftState, driftAlpha, driftConfidence, updateDriftState } from './drift.js';
 import { solveL1QP } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
@@ -15,14 +17,15 @@ const ANCHOR_MOM = 0.2;
 const PRIM_MOM = 0.06;
 const MOM_DAMP = 0.55;
 const QP_CAP = 1.0;
-const ANCHOR_GAMMA = 13.5;
-const PRIM_GAMMA = 12.5;
+const ANCHOR_GAMMA = 12.2;
+const PRIM_GAMMA = 11.6;
 const COST_MULT = 0.11;
 const INIT_COST_MULT = 0.018;
 const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
+const OUTER_HEAD_W = 0.5;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -89,16 +92,14 @@ function computeMomentumBook(closes) {
   return sc.map((x) => x / gross);
 }
 
-export function createStrategy() {
+function createBaselineSleeve() {
   const closes = Array.from({ length: M }, () => []);
   const drift = createDriftState();
   const anchor = createAnchorState();
-  const cNow = new Array(M).fill(0);
-  const lp = new Array(M).fill(0);
-  const costs = new Array(M).fill(0);
   const anchorBook = new Array(M).fill(0);
   const primBook = new Array(M).fill(0);
   const combined = new Array(M).fill(0);
+  const headVec = new Array(M).fill(0);
   let rawMom = new Array(M).fill(0);
   let dampMom = new Array(M).fill(0);
   let momInit = false;
@@ -108,17 +109,14 @@ export function createStrategy() {
   let primQp = new Array(M).fill(0);
   let primWork = new Array(M).fill(0);
   let qpReady = false;
-  let book = {};
 
   return {
-    onBar(hour) {
+    drift,
+    headVec,
+    step(hour, cNow, lp, costs) {
       for (let i = 0; i < M; i++) {
-        const bar = hour.bars[SYMBOLS[i]];
-        cNow[i] = bar.c;
-        lp[i] = Math.log(bar.c);
-        costs[i] = estimateCost(SYMBOLS[i], bar);
-        closes[i].push(bar.c);
-        if (closes[i].length > 400) closes[i].shift();
+        closes[i].push(cNow[i]);
+        if (closes[i].length > 500) closes[i].shift();
       }
       updateDriftState(drift, hour, cNow, lp);
       updateAnchorState(anchor, hour, lp, drift.symDepthDev);
@@ -161,8 +159,50 @@ export function createStrategy() {
       if (changed) {
         normaliseBook(rawMom, ANCHOR_MOM, anchorQp, 1 - ANCHOR_MOM, anchorBook);
         normaliseBook(dampMom, PRIM_MOM, primQp, 1 - PRIM_MOM, primBook);
-        for (let i = 0; i < M; i++) combined[i] = ANCHOR_W * anchorBook[i] + (1 - ANCHOR_W) * primBook[i];
-        book = quantiseWeights(combined);
+        let gross = 0;
+        for (let i = 0; i < M; i++) {
+          combined[i] = ANCHOR_W * anchorBook[i] + (1 - ANCHOR_W) * primBook[i];
+          gross += Math.abs(combined[i]);
+        }
+        const scale = gross > 1 ? 1 / gross : 1;
+        for (let i = 0; i < M; i++) headVec[i] = Math.trunc(combined[i] * scale * GRID) / GRID;
+      }
+      return qpTrig;
+    },
+  };
+}
+
+export function createStrategy() {
+  const baseline = createBaselineSleeve();
+  const chal = createChallengerState();
+  const cNow = new Array(M).fill(0);
+  const lp = new Array(M).fill(0);
+  const costs = new Array(M).fill(0);
+  const target = new Array(M).fill(0);
+  let book = {};
+
+  return {
+    onBar(hour) {
+      for (let i = 0; i < M; i++) {
+        const bar = hour.bars[SYMBOLS[i]];
+        cNow[i] = bar.c;
+        lp[i] = Math.log(bar.c);
+        costs[i] = estimateCost(SYMBOLS[i], bar);
+      }
+      const barsBefore = baseline.drift.bars;
+      snapshotPreDrift(chal, baseline.drift);
+      const qpTrig = baseline.step(hour, cNow, lp, costs);
+      updateChallengerState(chal, baseline.drift, hour, cNow, lp, barsBefore);
+
+      if (qpTrig) {
+        const { tUse, lateEntered } = stepChallengerQP(chal, baseline.drift, baseline.headVec, costs);
+        for (let i = 0; i < M; i++) {
+          target[i] = OUTER_HEAD_W * baseline.headVec[i] + (1 - OUTER_HEAD_W) * chal.chalVec[i];
+        }
+        applyAdaptiveBand(chal, baseline.drift, target, costs, tUse, lateEntered);
+        chal.hasEntered = true;
+        for (let i = 0; i < M; i++) chal.curBook[i] = target[i];
+        book = quantiseWeights(chal.curBook);
       }
       return { ...book };
     },
