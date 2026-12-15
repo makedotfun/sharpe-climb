@@ -86,7 +86,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
   a[2] += tilt;
   a[5] -= tilt;
   const projection = dot(a, beta) / dot(beta, beta);
-  const factorVariance = 0.7 * gamma * f.mv ** 2;
+  const factorVariance = 0;
   const referenceBeta = dot(d, beta);
   for (let i = 0; i < 8; i++) {
     const signal = (a[i] - projection * beta[i]) / (0.00008 + v[i] * 0.04);
@@ -114,7 +114,7 @@ export function createExecution() {
     const trade = new Array(8);
     for (let i = 0; i < 8; i++) {
       const delta = target[i] - prev[i];
-      if (!isInit && Math.abs(delta) < BAND * costs[i]) trade[i] = prev[i];
+      if (!isInit && Math.abs(delta) < BAND * (1 + 3 * f.stress) * costs[i]) trade[i] = prev[i];
       else trade[i] = prev[i] + step * delta;
     }
     const scale = 1 / Math.max(1, gross(trade));
