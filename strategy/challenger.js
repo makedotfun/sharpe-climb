@@ -8,7 +8,7 @@ const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
 const ANC_LAMBDA = 2.0;
-const CHAL_GAMMA = 3.5;
+const CHAL_GAMMA = 3.5000;
 const FACTOR_PEN = 2.0;
 const DIAG_BETA = 2.3;
 const DIAG_BETA_POW = 1.2;
@@ -101,6 +101,30 @@ function computeChallengerAlpha(st, drift, conf, baseMu) {
   return cMu;
 }
 
+
+// stC ebprec+JS dose blend (original, LAJUR B loop2)
+const STC_EB = 1.0, STC_JS = 0.0;
+function stCTransform(mu, st, drift){
+  let ss=0; for(let i=0;i<M;i++) ss+=mu[i]*mu[i];
+  const rms0=Math.sqrt(ss/M); if(rms0<=0) return;
+  const se2=new Array(M); let mse=0;
+  for(let i=0;i<M;i++){const den=0.85*st.bDen[i]+0.15*drift.driftDen[i];se2[i]=den>0?1/den:rms0*rms0;mse+=se2[i]/M;}
+  if(STC_EB>0){
+    const tau2=Math.max(rms0*rms0-mse,0.05*rms0*rms0);
+    const eb=new Array(M); let m=0;
+    for(let i=0;i<M;i++){eb[i]=mu[i]*tau2/(tau2+se2[i]);m+=eb[i]/M;}
+    let s2=0; for(let i=0;i<M;i++){eb[i]-=m;s2+=eb[i]*eb[i];}
+    const r=Math.sqrt(s2/M); if(r>0) for(let i=0;i<M;i++) eb[i]*=rms0/r;
+    for(let i=0;i<M;i++) mu[i]=(1-STC_EB)*mu[i]+STC_EB*eb[i];
+  }
+  if(STC_JS>0){
+    let s3=0; for(let i=0;i<M;i++) s3+=mu[i]*mu[i];
+    const f=s3>0?Math.max(0,1-(M-2)*mse/s3):0;
+    const scale=1-STC_JS*(1-f);
+    for(let i=0;i<M;i++) mu[i]*=scale;
+  }
+}
+
 function computeBaseMuAndFStat(st, drift) {
   const hMu = new Array(M);
   const bMu = new Array(M);
@@ -118,6 +142,7 @@ function computeBaseMuAndFStat(st, drift) {
     baseMu[i] = (1 - B_RES_W) * (hMu[i] - hm) + B_RES_W * (bMu[i] - bm);
     fStat += (baseMu[i] * baseMu[i] * drift.driftDen[i]) / M;
   }
+  stCTransform(baseMu, st, drift);
   return { baseMu, fStat };
 }
 
