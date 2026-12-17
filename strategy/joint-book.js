@@ -7,18 +7,18 @@ import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
 
-const { abs, cbrt, max, min, sqrt } = Math;
+const { abs, cbrt, max, min, pow, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 44; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
-const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
+const HOLD = 58; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const WIND_DOWN = 400; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 5e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -76,6 +76,9 @@ function bestBook(problem) {
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  // CBBTC is the low-beta, low own-volatility, cheapest-fee leg: the drift posterior scales with own
+  // volatility and the cost hurdle and the book's own variance discount it twice, so restore its drift.
+  drift[SYMBOLS.indexOf('CBBTC')] *= 2.8;
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
   return { drift, link: pair.link };
 }
@@ -110,7 +113,7 @@ export function createJointBook() {
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => pow(c / 0.006, 0.7) * 0.006 / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
