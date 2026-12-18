@@ -12,14 +12,14 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 25; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
-const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
+const GROSS_BONUS = 6e-5; // per hour and unit of gross: fills the book where it adds least risk
+const LONG_RUN = 0.9; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
@@ -60,10 +60,10 @@ function bookAt(price, { mu, v, k, held, beta, factor, cross }) {
 }
 
 // The book with the gross bonus, or with the lowest price on gross that keeps it within one.
-function bestBook(problem) {
-  const w = bookAt(-GROSS_BONUS, problem);
+function bestBook(problem, bonus) {
+  const w = bookAt(-bonus, problem);
   if (grossOf(w) <= 1) return w;
-  let low = -GROSS_BONUS, high = 1e-4;
+  let low = -bonus, high = 1e-4;
   while (grossOf(bookAt(high, problem)) > 1) { low = high; high *= 2; }
   for (let round = 0; round < 14; round++) {
     const price = 0.5 * (low + high);
@@ -75,19 +75,19 @@ function bestBook(problem) {
 
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
-  const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  const pair = readPair(vol), { drift, strength } = driftAhead(vol, pair.link);
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
-  return { drift, link: pair.link };
+  return { drift, link: pair.link, strength };
 }
 
 // Variances of the next scored hours and the expected simple returns, half the variance above the log drift.
-function outlook(vol, { drift, link }, stressed) {
+function outlook(vol, { drift, link, strength }, stressed) {
   const { beta, own, hi, hm } = vol, scale = stressed ? vol.stressed ** 2 : 1 + LASTING_LIFT * (vol.liftNow - 1);
   const ahead = (now) => scale * (LONG_RUN + (1 - LONG_RUN) * now);
   const level = vol.market * ahead(hm), market = MARKET_VARIANCE * level;
   const idio = own.map((x, i) => OWN_VARIANCE * x * ahead(hi[i]) + FILL_NOISE * beta[i] ** 2 * level);
   const shared = LINKED_VARIANCE * link * sqrt(idio[JITOSOL] * idio[SOL]);
-  return { beta, market, idio, shared, mu: drift.map((x, i) => x + 0.5 * (idio[i] + beta[i] ** 2 * market)) };
+  return { beta, market, idio, shared, strength, mu: drift.map((x, i) => x * (0.25 + 0.75 * strength) + 0.5 * (idio[i] + beta[i] ** 2 * market)) };
 }
 
 // The returns for which `book` would be the best one at no cost, for one unit of risk aversion.
@@ -101,6 +101,7 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
+  const impactEma = new Float64Array(M), impactDev = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
   function target(costs, reference) {
@@ -108,19 +109,24 @@ export function createJointBook() {
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
-    const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    const hold = HOLD * left * (stressed ? STRESS_HOLD : 1);
+    const bonus = GROSS_BONUS * (0.3 + 0.7 * view.strength);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c, i) => c / hold * Math.exp(Math.max(-0.36, Math.min(0.47, 0.35 * impactDev[i])))),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
-    });
+    }, bonus);
   }
 
   return {
     // seen: hour of the day, log returns r, whether the bars are whole, and the common switch of the pools' depth
     observe(hour, logClose, { r, ok, edge, hour: hourOfDay }) {
       for (let i = 0; i < M; i++) {
-        const { o, h, l } = hour.bars[SYMBOLS[i]];
+        const { o, h, l, c_depth } = hour.bars[SYMBOLS[i]];
         variance[i] = barVariance(Math.log(o), Math.log(h), Math.log(l), logClose[i], logClose[i] - r[i]);
+        let impact = 0;
+        for (const depth of c_depth) if (depth > 0) impact += 10000 / depth;
+        impactEma[i] = impactEma[i] === 0 ? impact : impactEma[i] + (1 - 2 ** (-1 / 72)) * (impact - impactEma[i]);
+        impactDev[i] = Math.log(impact / impactEma[i]);
       }
       vol.push(hourOfDay, r, variance, ok, edge);
     },
