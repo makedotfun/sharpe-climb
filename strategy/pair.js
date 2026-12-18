@@ -18,7 +18,7 @@ const IN_STRESS = 0.2; // what is left of a drift while the market is stressed
 const HALF_LIVES = [[8, 0.02], [16, 0.025], [32, 0.025], [64, 0.02], [128, 0.01]]; // hours, and the share of such paths
 const LEVEL_SPREAD = 0.018; // how far the spread's level lies from where the path starts
 const OWN_DRIFT = 4; // annual drift of JITOSOL alone, in units of its own volatility
-const AHEAD = 100; // hours over which the expected move is averaged
+const AHEAD = 160; // hours over which the expected move is averaged
 
 // Own moves of both in every whole hour, the market read from the seven others of JITOSOL, and what is left unsure of it.
 function ownMoves({ n, r, iv, mv, beta, ok }) {
