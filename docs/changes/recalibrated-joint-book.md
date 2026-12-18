@@ -4,7 +4,9 @@ The final joint book is recalibrated as one piece, because its constants interac
 
 - `strategy/drift-phases.js`: `FADING` 0.0005 -> 0.004. Old hours say much less about today's
   drift; the posterior follows the current drift phase instead of averaging over months.
-- `strategy/joint-book.js`: `AVERSION` 38 -> 44 (a smaller, more selective book),
+- `strategy/joint-book.js`: `AVERSION` 38 -> 32 (the other levers below shrink the book;
+  lower aversion restores mean gross exposure to about 0.57 on the sample, safely above
+  the 0.5 floor, while the cost hurdle keeps the book selective),
   `HOLD` 67 -> 58 and `WIND_DOWN` 100 -> 400 (trades must pay sooner, and the end-of-window
   taper starts far earlier, so late trades that cannot amortise are not made),
   `GROSS_BONUS` 4.1e-5 -> 5e-5 (keeps gross exposure up where it adds least risk), and the
@@ -19,6 +21,6 @@ The final joint book is recalibrated as one piece, because its constants interac
 - `strategy/pair.js`: `AHEAD` 100 -> 160, averaging the pair's expected move over a longer
   horizon, matching the longer wind-down.
 
-On the 32 public sample paths (in-sample) this raises Sharpe by about +0.64 against the
-head, stays positive at doubled costs, trades about 0.83x the head's turnover, and keeps
-mean gross exposure around 0.52 on the sample window, which grows with the scored window.
+On the 32 public sample paths (in-sample) this raises Sharpe by about +0.65 against the
+head (+0.71 at doubled costs), trades about 0.90x the head's turnover, and keeps mean
+gross exposure around 0.57 on the sample window, invested about 99% of scored hours.
