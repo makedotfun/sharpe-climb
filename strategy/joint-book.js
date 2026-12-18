@@ -18,7 +18,7 @@ const HOLD = 67; // hours over which a trade has to earn its cost, growing with 
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 5.1e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -106,11 +106,14 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    let evidence = 0;
+    for (let i = 0; i < M; i++) evidence += Math.abs(view.mu[i]) / Math.sqrt(Math.max(view.idio[i], 1e-12)) / M;
+    const ref = REFERENCE * Math.max(0.75, Math.min(1.25, 1.15 - 5 * evidence));
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + ref;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + ref * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
@@ -131,7 +134,13 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) held = next;
+        if (next.every(Number.isFinite)) {
+          for (let i = 0; i < M; i++) {
+            if (next[i] * held[i] < 0 && abs(next[i]) < 10 * costs[i]) next[i] = 0;
+            if (Math.abs(next[i] - held[i]) < 4.0 * costs[i]) next[i] = held[i];
+          }
+          if (grossOf(next) <= 1) held = next;
+        }
       }
       return held;
     },

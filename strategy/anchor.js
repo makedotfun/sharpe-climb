@@ -80,7 +80,11 @@ export function updateAnchorState(st, hour, lp, symDepthDev) {
     }
     stepAnchorShadow(st);
     for (let i = 0; i < M; i++) {
-      if (hour.bars[SYMBOLS[i]].filled) continue;
+      if (hour.bars[SYMBOLS[i]].filled) {
+        st.driftNum[i] *= DRIFT_DECAY;
+        st.driftDen[i] *= DRIFT_DECAY;
+        continue;
+      }
       const vLag = Math.max(st.varSlow[i], st.varFast[i]);
       const resid = st.rets[i] - mktRet;
       const z = resid / Math.sqrt(Math.max(vLag, 1e-7));

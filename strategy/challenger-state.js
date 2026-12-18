@@ -110,7 +110,11 @@ function updateResidualAndCov(st, drift, hour, barsBefore, rets, facRet, isSyncJ
   let anyFilled = false;
   for (let i = 0; i < M; i++) {
     const filled = hour.bars[SYMBOLS[i]].filled;
-    if (filled) anyFilled = true;
+    if (filled) {
+      anyFilled = true;
+      st.bNum[i] *= DRIFT_DECAY;
+      st.bDen[i] *= DRIFT_DECAY;
+    }
     if (!filled) {
       const bRes = rets[i] - st.preBetas[i] * facRet;
       const vrLag = Math.max(st.vResSlow[i], st.vResFast[i]);
