@@ -30,6 +30,8 @@ const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.45;
 const RAW_HEAD_W = 0.5;
+// Per-symbol caps in SYMBOLS order: thinner, higher-volatility pools carry less of the book.
+const CAPS = [0.35, 0.22, 0.32, 0.22, 0.22, 0.35, 0.35, 0.22];
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -265,7 +267,8 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      const raw = final ? quantiseWeights(final) : { ...book }; return quantiseWeights(SYMBOLS.map(s => Math.max(-0.3, Math.min(0.3, raw[s] || 0))));
+      const raw = final ? quantiseWeights(final) : { ...book };
+      return quantiseWeights(SYMBOLS.map((s, i) => Math.max(-CAPS[i], Math.min(CAPS[i], raw[s] || 0))));
     },
   };
 }

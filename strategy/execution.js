@@ -73,7 +73,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
     const variance = i === 2 || i === 5 ? f.risk[i] * JS_MULT : f.risk[i];
     v[i] = gamma * (variance * (variance / 0.000025) ** 0.15);
   }
-  const horizon = (isInit ? 432 : 192) * clip((22 - dayFloat) / 5, 0.3, 1);
+  const horizon = (isInit ? 432 : 256) * clip((22 - dayFloat) / 5, 0.3, 1);
   const stressFee = 1 + 0.6 * f.stress;
   const fees = new Array(8);
   for (let i = 0; i < 8; i++) fees[i] = (FEE_MULT * costs[i] / horizon) * stressFee;
