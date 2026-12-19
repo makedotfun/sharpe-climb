@@ -5,8 +5,8 @@ import { clip, dot } from './posterior.js';
 const REF_CALM = 0.57;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
-const SYNC_GAMMA = 22.5;
-const JS_MULT = 1.35;
+const SYNC_GAMMA = 18;
+const JS_MULT = 0.8;
 const FEE_MULT = 1.25;
 const BAND = 1.4;
 const STEP_DAY = 0.88;
@@ -66,7 +66,7 @@ function constrained(problem) {
 
 function objective(f, d, costs, prev, direction, isInit, dayFloat) {
   const refW = REF_CALM + f.stress * (REF_STRESS - REF_CALM);
-  let gamma = (f.uncertain ? GAMMA : SYNC_GAMMA) * (1 + 1.5 * f.stress) / clip(1 + f.trend, 0.7, 1.3);
+  let gamma = (f.uncertain ? GAMMA : SYNC_GAMMA) * (1 + 0.75 * f.stress) / clip(1 + f.trend, 0.7, 1.3);
   gamma *= clip((f.ratio / 1.65) ** (0.75 * f.stress), 0.6, 1.5);
   const v = new Array(8);
   for (let i = 0; i < 8; i++) {
@@ -86,7 +86,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
   a[2] += tilt;
   a[5] -= tilt;
   const projection = dot(a, beta) / dot(beta, beta);
-  const factorVariance = 0.7 * gamma * f.mv ** 2;
+  const factorVariance = 0.05 * gamma * f.mv ** 2;
   const referenceBeta = dot(d, beta);
   for (let i = 0; i < 8; i++) {
     const signal = (a[i] - projection * beta[i]) / (0.00008 + v[i] * 0.04);
