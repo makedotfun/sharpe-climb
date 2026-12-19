@@ -14,7 +14,7 @@ const YEAR = 8760;
 const NU = 8; // degrees of freedom of the shocks
 const INFORMATION = (NU + 1) / (NU + 3); // of one unit-scale Student shock about its location
 const MARKET_INFORMATION = 0.9;
-const NO_DRIFT = 0.25; // share of paths without any drift
+const NO_DRIFT = 0.1; // share of paths without any drift
 // Annual drift per unit of own annual volatility, and its prior share.
 const STRENGTHS = [[3, 0.12], [4.2, 0.29], [5.8, 0.25], [8, 0.08], [11, 0.01]];
 const IN_STRESS = 0.2; // what is left of a drift while the market is stressed
