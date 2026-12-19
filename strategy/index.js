@@ -265,7 +265,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return final ? quantiseWeights(final.map(x=>x*1.1)) : { ...book };
     },
   };
 }
