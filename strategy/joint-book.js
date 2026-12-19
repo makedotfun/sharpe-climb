@@ -12,9 +12,9 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 32; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const HOLD = 60; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
@@ -28,6 +28,7 @@ const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model'
 const OWN_VARIANCE = 1.38 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
+const CBBTC_DRIFT_SCALE = 2.5; // CBBTC is the low-beta, low own-volatility, cheapest-fee leg: its posterior drift, scaled by own volatility, understates the leg the book should hold
 
 // Best weight of one symbol for 0.5 v x^2 - g x + k |x - held| + price |x|: the better of a long and a short position.
 function leg(g, v, k, held, price) {
@@ -76,6 +77,7 @@ function bestBook(problem) {
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  drift[0] *= CBBTC_DRIFT_SCALE;
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
   return { drift, link: pair.link };
 }
