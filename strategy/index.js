@@ -14,7 +14,7 @@ const M = SYMBOLS.length;
 const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
-const QP_MS = 30 * HOUR_MS;
+const QP_MS = 24 * HOUR_MS;
 const ANCHOR_W = 0.6;
 const ANCHOR_MOM = 0.2;
 const PRIM_MOM = 0.06;
@@ -265,7 +265,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      const raw = final ? quantiseWeights(final) : { ...book }; return quantiseWeights(SYMBOLS.map(s => Math.max(-0.3, Math.min(0.3, raw[s] || 0))));
     },
   };
 }
