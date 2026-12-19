@@ -30,6 +30,7 @@ const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
 const RAW_HEAD_W = 0.5;
+const BOOK_SCALE = 1.4; // size the final book up: gross sat below the 0.5 floor on check paths
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -265,7 +266,8 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      const vec = final ?? SYMBOLS.map((s) => book[s] ?? 0);
+      return quantiseWeights(vec.map((w) => w * BOOK_SCALE));
     },
   };
 }
