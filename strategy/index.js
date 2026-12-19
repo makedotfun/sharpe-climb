@@ -31,6 +31,25 @@ const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
 const RAW_HEAD_W = 0.5;
 
+const PAIR_SLEEVE_WEIGHT = 0.02;
+
+/** Add a small JITOSOL/SOL spread sleeve at each QP refresh. */
+function addPairSpreadSleeve(vec, hour) {
+  const sleeve = new Array(M).fill(0);
+  const jito = SYMBOLS.indexOf('JITOSOL');
+  const sol = SYMBOLS.indexOf('SOL');
+  const spread = Math.log(Math.max(1e-12, hour.bars.JITOSOL.c) / Math.max(1e-12, hour.bars.JITOSOL.o))
+    - Math.log(Math.max(1e-12, hour.bars.SOL.c) / Math.max(1e-12, hour.bars.SOL.o));
+  sleeve[jito] = -spread;
+  sleeve[sol] = spread;
+  const gross = 2 * Math.abs(spread);
+  if (!(gross > 1e-9)) return;
+  for (let i = 0; i < M; i++) vec[i] = (1 - PAIR_SLEEVE_WEIGHT) * vec[i] + PAIR_SLEEVE_WEIGHT * sleeve[i] / gross;
+  let total = 0;
+  for (const value of vec) total += Math.abs(value);
+  if (total > 1) for (let i = 0; i < M; i++) vec[i] /= total;
+}
+
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
   let impact = 0;
@@ -254,6 +273,7 @@ export function createStrategy() {
       const barsBefore = baseline.drift.bars;
       snapshotPreDrift(chal, baseline.drift);
       const qpTrig = baseline.step(hour, cNow, lp, costs);
+      if (qpTrig) addPairSpreadSleeve(baseline.headVec, hour);
       updateChallengerState(chal, baseline.drift, hour, cNow, lp, barsBefore);
 
       if (qpTrig) {
