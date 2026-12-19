@@ -101,6 +101,22 @@ function computeChallengerAlpha(st, drift, conf, baseMu) {
   return cMu;
 }
 
+
+// stB structural signal transform (original, LAJUR B)
+function stBRms(v){let s=0;for(let i=0;i<M;i++)s+=v[i]*v[i];return Math.sqrt(s/M);}
+function stBRescale(v,target){const r=stBRms(v);if(r>0&&target>0)for(let i=0;i<M;i++)v[i]*=target/r;}
+function stBDemean(v){let m=0;for(let i=0;i<M;i++)m+=v[i]/M;for(let i=0;i<M;i++)v[i]-=m;}
+
+function stBTransform(mu, st, drift){
+  // empirical-Bayes / James-Stein family: per-symbol shrink by estimation precision
+  const rms0=stBRms(mu); const mu0=mu.slice(); const se2=new Array(M); let mse=0;
+  for(let i=0;i<M;i++){const den=0.85*st.bDen[i]+0.15*drift.driftDen[i];se2[i]=den>0?1/den:rms0*rms0;mse+=se2[i]/M;}
+  const tau2=Math.max(rms0*rms0-mse,0.05*rms0*rms0);
+  for(let i=0;i<M;i++)mu[i]*=tau2/(tau2+se2[i]);
+  stBDemean(mu); stBRescale(mu,rms0);
+  for(let i=0;i<M;i++)mu[i]=0.4*mu0[i]+0.6*mu[i];
+}
+
 function computeBaseMuAndFStat(st, drift) {
   const hMu = new Array(M);
   const bMu = new Array(M);
@@ -118,6 +134,7 @@ function computeBaseMuAndFStat(st, drift) {
     baseMu[i] = (1 - B_RES_W) * (hMu[i] - hm) + B_RES_W * (bMu[i] - bm);
     fStat += (baseMu[i] * baseMu[i] * drift.driftDen[i]) / M;
   }
+  stBTransform(baseMu, st, drift);
   return { baseMu, fStat };
 }
 

@@ -13,13 +13,13 @@ const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
-const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
+const REFERENCE = 53; // the same for the reference book, which keeps the result closer to it than an even share would
+const HOLD = 62.5; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const WIND_DOWN = 80; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
-const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
+const GROSS_BONUS = 7.0e-5; // per hour and unit of gross: fills the book where it adds least risk
+const LONG_RUN = 0.675; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
@@ -102,17 +102,27 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  let refAge = 0, prevRefAge = null;
+  let deferred = new Array(M).fill(0), lastRef = null, lastDecideElapsed = -99;
 
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    const refW = max(REFERENCE*0.51, REFERENCE * Math.exp(-refAge / 96));
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + refW;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
-    return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+    const w = bestBook({
+      mu: view.mu.map((x, i) => x + refW * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
+    const medCost = costs.slice().sort((a, b) => a - b)[M >> 1];
+    for (let i = 0; i < M; i++) {
+      const d = w[i] - held[i];
+      if (costs[i] > 1.8 * medCost && abs(d) < 0.04 && deferred[i] * d <= 0) { deferred[i] = d; w[i] = held[i]; }
+      else deferred[i] = 0;
+    }
+    return w;
   }
 
   return {
@@ -128,9 +138,16 @@ export function createJointBook() {
       if (vol.n < WARMUP - 1) return null;
       const now = vol.stress[vol.n - 1];
       elapsed++;
-      if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
-        stressed = now;
-        const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
+      const refVecA = SYMBOLS.map((s) => book[s] || 0);
+      const movedA = prevRefAge ? refVecA.reduce((a, x, i) => a + abs(x - prevRefAge[i]), 0) : 9;
+      refAge = movedA > 0.04 ? 0 : refAge + 1;
+      if (movedA > 0.04) prevRefAge = refVecA;
+      const refVec = SYMBOLS.map((s) => book[s] || 0);
+      const refDist = lastRef ? refVec.reduce((a, x, i) => a + abs(x - lastRef[i]), 0) : 9;
+      const evt = elapsed - lastDecideElapsed >= 3 && refDist > 0.16;
+      if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0 || evt) {
+        stressed = now; lastRef = refVec; lastDecideElapsed = elapsed;
+        const next = target(costs, refVec);
         if (next.every(Number.isFinite)) held = next;
       }
       return held;
