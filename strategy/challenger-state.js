@@ -5,13 +5,13 @@ import { SYMBOLS } from './universe.js';
 const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
-const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
-const ALPHA_CORR = 1 - Math.exp(-Math.LN2 / 240);
+const DRIFT_DECAY = Math.exp(-Math.LN2 / 288);
+const ALPHA_CORR = 1 - Math.exp(-Math.LN2 / 120);
 const BETA_ALPHA = 1 - Math.exp(-Math.LN2 / 168);
 const BETA_PRIOR = 48 * BETA_ALPHA;
 const SHADOW_DECAY = 0.9985;
 const MKT_SH_DECAY = 0.996;
-const SP_HL = 96;
+const SP_HL = 48;
 const ALPHA_SP96 = 1 - Math.exp(-Math.LN2 / SP_HL);
 const SP_DECAY = 0.996;
 
