@@ -8,10 +8,10 @@ const GAMMA = 26.5;
 const SYNC_GAMMA = 22.5;
 const JS_MULT = 1.35;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
-const STEP_DAY = 0.88;
+const BAND = 2.8;
+const STEP_DAY = 1.0;
 const STEP_INIT = 0.8;
-const HEAD_ANCHOR = 0.2;
+const HEAD_ANCHOR = 0.30;
 const DAY_MS = 86400000;
 
 const gross = w => {
@@ -81,7 +81,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
   const a = new Array(8);
   for (let i = 0; i < 8; i++) a[i] = (1 - refW) * f.mu[i] + refW * v[i] * d[i];
   // Gate the spread tilt by its estimated signal-to-noise ratio.
-  const strength = clip(Math.abs(f.pair) / f.pairScale - 1.75, 0, 1);
+  const strength = clip(Math.abs(f.pair) / f.pairScale - 2.25, 0, 1);
   const tilt = 0.2 * f.pair * strength;
   a[2] += tilt;
   a[5] -= tilt;
@@ -91,7 +91,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
   for (let i = 0; i < 8; i++) {
     const signal = (a[i] - projection * beta[i]) / (0.00008 + v[i] * 0.04);
     direction[i] = Math.tanh(signal + (prev[i] * 15 + 0.5 * direction[i]));
-    a[i] += 0.34e-4 * direction[i] + refW * factorVariance * beta[i] * referenceBeta;
+    a[i] += 0.50e-4 * direction[i] * (direction[i] * prev[i] >= 0 ? 1 : 0.5) + refW * factorVariance * beta[i] * referenceBeta;
   }
   return { a, v, beta, fees, prev, factorVariance };
 }
