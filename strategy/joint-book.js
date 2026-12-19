@@ -12,7 +12,10 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 24; // risk aversion per unit of hourly variance. With the drift posterior tracking
+// the current regime (drift-phases.js FADING), the forecast is fresher and the book it justifies is
+// larger: 38 left the mean gross near the exposure floor, 24 holds it clear of the floor while the
+// reference weight still keeps the result close to the other sleeves.
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
