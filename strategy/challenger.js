@@ -101,6 +101,43 @@ function computeChallengerAlpha(st, drift, conf, baseMu) {
   return cMu;
 }
 
+
+// stD ebprec+JS dose blend + options (original, LAJUR B loop3)
+const STD_EB = 1.0, STD_JS = 0.5, STD_WINSOR = 0, STD_REGIME = 1;
+function stDTransform(mu, st, drift){
+  if(STD_WINSOR){
+    const a=mu.map(x=>Math.abs(x)).sort((x,y)=>x-y); const cap=(a[3]+a[4]);
+    if(cap>0) for(let i=0;i<M;i++) mu[i]=Math.max(-cap,Math.min(cap,mu[i]));
+  }
+  let ss=0; for(let i=0;i<M;i++) ss+=mu[i]*mu[i];
+  const rms0=Math.sqrt(ss/M); if(rms0<=0) return;
+  const se2=new Array(M); let mse=0;
+  for(let i=0;i<M;i++){const den=0.85*st.bDen[i]+0.15*drift.driftDen[i];se2[i]=den>0?1/den:rms0*rms0;mse+=se2[i]/M;}
+  if(STD_EB!==0){
+    const tau2=Math.max(rms0*rms0-mse,0.05*rms0*rms0);
+    const eb=new Array(M); let m=0;
+    for(let i=0;i<M;i++){eb[i]=mu[i]*tau2/(tau2+se2[i]);m+=eb[i]/M;}
+    let s2=0; for(let i=0;i<M;i++){eb[i]-=m;s2+=eb[i]*eb[i];}
+    const r=Math.sqrt(s2/M); if(r>0) for(let i=0;i<M;i++) eb[i]*=rms0/r;
+    for(let i=0;i<M;i++) mu[i]=mu[i]+STD_EB*(eb[i]-mu[i]);
+    let mm=0; for(let i=0;i<M;i++) mm+=mu[i]/M;
+    let s4=0; for(let i=0;i<M;i++){mu[i]-=mm;s4+=mu[i]*mu[i];}
+    const r4=Math.sqrt(s4/M); if(r4>0) for(let i=0;i<M;i++) mu[i]*=rms0/r4;
+  }
+  if(STD_JS>0){
+    let s3=0; for(let i=0;i<M;i++) s3+=mu[i]*mu[i];
+    const f=s3>0?Math.max(0,1-(M-2)*mse/s3):0;
+    const scale=1-STD_JS*(1-f);
+    for(let i=0;i<M;i++) mu[i]*=scale;
+  }
+  if(STD_REGIME){
+    const fastT=drift.shadowN>=72?drift.shadowPnl/Math.sqrt(Math.max(drift.shadowVar,1e-12)):0;
+    const bT=st.bShN>=72?st.bShPnl/Math.sqrt(Math.max(st.bShVar,1e-12)):0;
+    const post=1/(1+Math.exp(-(0.35*fastT+0.65*bT)));
+    const g=0.65+0.7*post; for(let i=0;i<M;i++) mu[i]*=g;
+  }
+}
+
 function computeBaseMuAndFStat(st, drift) {
   const hMu = new Array(M);
   const bMu = new Array(M);
@@ -118,6 +155,7 @@ function computeBaseMuAndFStat(st, drift) {
     baseMu[i] = (1 - B_RES_W) * (hMu[i] - hm) + B_RES_W * (bMu[i] - bm);
     fStat += (baseMu[i] * baseMu[i] * drift.driftDen[i]) / M;
   }
+  stDTransform(baseMu, st, drift);
   return { baseMu, fStat };
 }
 
