@@ -93,7 +93,7 @@ function updateDepth(st, hour) {
   st.mktDepthDev = mktDev;
 }
 
-function updateShadow(st, rets, spNow) {
+function updateShadow(st, rets, spNow, pairFilled) {
   if (st.bars >= 48) {
     let sr = 0;
     for (let i = 0; i < M; i++) sr += st.shadowW[i] * rets[i];
@@ -101,12 +101,12 @@ function updateShadow(st, rets, spNow) {
     st.shadowPnl = SHADOW_DECAY * st.shadowPnl + sr;
     st.shadowVar = SHADOW_DECAY * st.shadowVar + sr * sr;
     st.shadowN += 1;
-    const sRet = Math.max(-0.03, Math.min(0.03, st.spSigPrev * (spNow - st.spPrev)));
+    const sRet = pairFilled ? 0 : Math.max(-0.03, Math.min(0.03, st.spSigPrev * (spNow - st.spPrev)));
     st.spPnl = SP_DECAY * st.spPnl + sRet;
     st.spVar = SP_DECAY * st.spVar + sRet * sRet;
-    st.spN += 1;
+    if (!pairFilled) st.spN += 1;
   }
-  st.spSigPrev = Math.max(-1, Math.min(1, -(spNow - st.emaSp) / 0.01));
+  st.spSigPrev = pairFilled ? 0 : Math.max(-1, Math.min(1, -(spNow - st.emaSp) / 0.01));
 }
 
 function refreshShadowWeights(st) {
@@ -130,8 +130,12 @@ function refreshShadowWeights(st) {
 function updateDriftAccum(st, rets, mktRet, hour) {
   const betas = fillBetas(st);
   for (let i = 0; i < M; i++) {
-    if (hour.bars[SYMBOLS[i]].filled) continue;
-    const vr = Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7));
+    if (hour.bars[SYMBOLS[i]].filled) {
+      st.driftNum[i] *= DRIFT_DECAY;
+      st.driftDen[i] *= DRIFT_DECAY;
+      continue;
+    }
+       const vr = Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7));
     const vLag = st.varSlow[i] * vr;
     const sd = Math.sqrt(Math.max(vLag, 1e-7));
     const resid = rets[i] - (1 - BETA_MIX + BETA_MIX * betas[i]) * mktRet;
@@ -174,7 +178,9 @@ function updateCovAndVol(st, rets, gk, hour) {
 export function updateDriftState(st, hour, cNow, lp) {
   updateDepth(st, hour);
   const spNow = lp[IDX_JITO] - lp[IDX_SOL];
-  st.emaSp = st.bars === 0 ? spNow : (1 - ALPHA_SP) * st.emaSp + ALPHA_SP * spNow;
+  const pairFilled = hour.bars[SYMBOLS[IDX_JITO]].filled || hour.bars[SYMBOLS[IDX_SOL]].filled;
+  if (st.bars === 0) st.emaSp = spNow;
+  else if (!pairFilled) st.emaSp = (1 - ALPHA_SP) * st.emaSp + ALPHA_SP * spNow;
   if (st.bars > 0) {
     const rets = st.buf.rets;
     const gk = st.buf.gk;
@@ -184,7 +190,7 @@ export function updateDriftState(st, hour, cNow, lp) {
       mktRet += rets[i] / M;
       gk[i] = barRangeVar(hour.bars[SYMBOLS[i]]);
     }
-    updateShadow(st, rets, spNow);
+    updateShadow(st, rets, spNow, pairFilled);
     updateDriftAccum(st, rets, mktRet, hour);
     updateCovAndVol(st, rets, gk, hour);
     refreshShadowWeights(st);

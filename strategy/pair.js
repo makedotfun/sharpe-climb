@@ -38,9 +38,10 @@ function ownMoves({ n, r, iv, mv, beta, ok }) {
     sol[t] = r[row + SOL] - beta[SOL] * num / den;
     unsure[t] = 1 / den;
     const x = jito[t] / sqrt(iv[row + JITOSOL]), y = sol[t] / sqrt(iv[row + SOL]), w = 6 / (4 + 0.5 * (x * x + y * y));
-    shared += w * x * y;
-    jj += w * x * x;
-    ss += w * y * y;
+    const robust = min(w, w * w);
+    shared += robust * x * y;
+    jj += robust * x * x;
+    ss += robust * y * y;
   }
   return { jito, sol, unsure, link: max(0, min(0.85, shared / sqrt(jj * ss))) };
 }
@@ -77,7 +78,9 @@ export function readPair(vol) {
   const still = fit(0).likelihood;
   let alone = 1, follows = 0, move = 0;
   for (const [half, share] of HALF_LIVES) {
-    const speed = 1 - 2 ** (-1 / half), { constant, likelihood } = fit(speed), w = share * exp(min(50, likelihood - still));
+    const speed = 1 - 2 ** (-1 / half), { constant, likelihood } = fit(speed);
+    const evidence = likelihood - still;
+    const w = share * exp(min(50, evidence));
     alone -= share;
     follows += w;
     move += w * (constant / speed - q.spread) * (1 - exp(-speed * AHEAD)) / AHEAD;
