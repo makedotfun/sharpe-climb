@@ -13,7 +13,7 @@ const FACTOR_PEN = 2.0;
 const DIAG_BETA = 2.3;
 const DIAG_BETA_POW = 1.2;
 const CORR240_W = 0.8;
-const OFF_SCALE = 0.65;
+const OFF_SCALE = 0.45;
 const B_RES_W = 0.85;
 const SP_HL = 96;
 const SP_TILT = 5.0;
@@ -21,13 +21,13 @@ const MKT_DRIFT_GAIN = 0.75;
 const MKT_DRIFT_THRESH = 0.5;
 const FSTAT_MOD = 0.15;
 const FSTAT_CENTER = 0.7;
-const CM_BASE = 0.08;
+const CM_BASE = 0.12;
 const CM_ADAP = 0.15;
 const INIT_CM = 0.018;
 const INIT_L2 = 2.8;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
-const BAND_BASE = 0.024;
+const BAND_BASE = 0.036;
 const BAND_NEG_GUARD = 1.5;
 
 function fillStressScales(drift, outScale) {

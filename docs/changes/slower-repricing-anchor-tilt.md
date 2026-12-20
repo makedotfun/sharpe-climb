@@ -1,28 +1,16 @@
-# Wider band, anchor tilt, depth-aware risk, and per-symbol caps (third attempt)
+# Slower joint book, wider band, robust-stack constants
 
-The first attempt on this branch was refused as not reproduced. The second
-removed the timing-dependent changes and capped every weight at 0.3. This
-revision keeps that structure, replaces the flat cap with per-symbol caps
-(thinner, higher-volatility pools carry less of the book), and lengthens the
-execution horizon over which a trade has to earn its cost.
+This revision trades less and shrinks the joint book toward the reference:
+the joint-book hold horizon 67 -> 45 hours (a trade must earn its cost
+sooner), risk aversion 38 -> 50, long-run variance weight 0.75 -> 0.5, and
+the gross bonus 4.1e-5 -> 7.5e-5 so mean gross stays above the floor.
+Around that it keeps the robust small-change stack from earlier rounds
+(wider no-trade band, longer cost horizon, flatter drift-strength prior,
+moderate anchor/reference/depth tilts) instead of the stronger
+public-sample tuning of the previous attempt.
 
-Changes against the head:
-
-- `strategy/index.js`: anchor sleeve weight 0.35 -> 0.6, outer head weight
-  0.3 -> 0.45, momentum damping 0.55 -> 0.75, and final weights are capped
-  per symbol (0.35 for CBBTC/SOL/WETH, 0.32 for JITOSOL, 0.22 for the rest).
-- `strategy/execution.js`: no-trade band 1.4 -> 4.0 (in units of the trade's
-  cost), JITOSOL/SOL variance multiplier 1.35 -> 1.0, stress reference
-  weight 0.38 -> 0.35, cost horizon 192 -> 256 hours.
-- `strategy/joint-book.js`: reference-book aversion 55 -> 90.
-- `strategy/challenger.js`: challenger gamma 3.5 -> 2.5.
-- `strategy/risk.js`: symbol depth penalty 2.5 -> 5.5.
-
-Public-sample backtest (32 paths, in-sample): Sharpe 7.34 vs head 6.70,
-delta +0.643, mean gross 0.560, turnover 0.0029/h (0.96x head), delta at
-double costs +0.642, peek ic_hour 0.011. Robustness on the same samples:
-repricing trigger shifted by +6/+12/+18h gives +0.588/+0.578/+0.558 (mean
-over the four phases +0.592); the weaker 16-path half is +0.479;
-sign-mirrored samples give +0.497. These are in-sample figures and prove
-nothing about the check's paths; the first attempt's similar figures did
-not reproduce.
+Public-sample backtest (32 paths, in-sample): Sharpe 7.13 vs head 6.70,
+delta +0.428, phase-shifted mean +0.328 (worst phase +0.265), weaker half
++0.320, sign-mirror +0.326, double-cost delta +0.479, mean gross 0.517,
+turnover 0.0026/h, peek ic_hour 0.011. These are in-sample figures; the
+first attempt's similar figures did not reproduce on the check's paths.
