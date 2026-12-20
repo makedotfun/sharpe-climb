@@ -97,12 +97,18 @@ export function updateAnchorState(st, hour, lp, symDepthDev) {
 
 /** Expected return vector for the secondary baseline sleeve. */
 export function anchorAlpha(st) {
-  return fillDemeanedRatio(st.driftNum, st.driftDen, st.raw);
+  const out = fillDemeanedRatio(st.driftNum, st.driftDen, st.raw);
+  out[2] *= 0.75;
+  out[5] *= 0.75;
+  let mean = 0;
+  for (let i = 0; i < M; i++) mean += out[i] / M;
+  for (let i = 0; i < M; i++) out[i] -= mean;
+  return out;
 }
 
 /** Persistence confidence multiplier for the secondary baseline sleeve. */
 export function anchorConfidence(st) {
   if (st.shadowN < 72) return 1;
   const tStat = st.shadowPnl / Math.sqrt(Math.max(st.shadowVar, 1e-12));
-  return Math.max(0.25, Math.min(1.6, 0.72 + 0.4 * tStat));
+  return Math.max(0.5, Math.min(1.6, 0.72 + 0.4 * tStat));
 }
