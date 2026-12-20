@@ -16,9 +16,9 @@ const BETA_START = [0.5, 1.36, 0.9, 1.24, 1.19, 0.9, 0.7, 1.21];
 const BETA_HOURS = 40; // what the starting betas weigh, in hours of returns
 const BETA_ERROR = 0.08;
 const OWN_USUAL = [24, 49, 20, 46, 50, 20, 22, 43]; // own volatilities relative to each other; a path scales them all
-const OWN_SPREAD = 0.45;
+const OWN_SPREAD = 0.27;
 const WITNESS = [1, 1, 0.75, 1, 1, 0.75, 1, 1]; // JITOSOL and SOL share own shocks: less than two market readings
-const STRESS_START = 1.65;
+const STRESS_START = 2.64;
 const STRESS_HOURS = 24;
 const PROFILE_START = { c: -0.12, s: -0.09 }; // highest near 14:30 UTC
 const PROFILE_HOURS = 60;
@@ -27,7 +27,7 @@ const FIRST_ROUNDS = 10;
 const ROUNDS = 2;
 // An hour is twelve five-minute steps and a bar opens after the first: the mean Rogers-Satchell term of such an hour and
 // the variance of its first step around the straight line, both per unit of hourly variance.
-const RANGE_MEAN = 0.5566;
+const RANGE_MEAN = 0.2004;
 const FIRST_STEP = 11 / 144;
 
 /** The variance of one hour as its bar shows it, from log prices; `before` is the previous close. */
