@@ -95,7 +95,9 @@ function computeChallengerAlpha(st, drift, conf, baseMu) {
       const mSd = Math.sqrt(Math.max(st.mktVar, 1e-7));
       const mMu = 0.05 * mSd * Math.tanh(st.mktNum / st.mktDen / Math.max(1e-7, 0.05 * mSd));
       const bs = fillBetas(drift);
-      for (let i = 0; i < M; i++) cMu[i] += MKT_DRIFT_GAIN * mGate * bs[i] * mMu;
+      // bs has mean one, so bs - 1 keeps the relative beta tilt without
+      // reintroducing a common component into the demeaned alpha.
+      for (let i = 0; i < M; i++) cMu[i] += MKT_DRIFT_GAIN * mGate * (bs[i] - 1) * mMu;
     }
   }
   return cMu;

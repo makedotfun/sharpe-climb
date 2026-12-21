@@ -1,23 +1,31 @@
-# Partial anchor tilt, moderate drift forgetting, trade less
+# Mechanism fixes only: execution, risk, volatility, optimizer
 
-Revision after the first check: the full anchor tilt and 12x faster drift
-forgetting did not reproduce on unseen paths, so both are shrunk to roughly
-half strength while the mechanism-level changes are kept.
+Revision after two checks: signal-strengthening changes (full anchor tilt,
+faster drift forgetting) did not reproduce on unseen paths, and shrinking
+them only shrank the loss. This version removes that whole group and keeps
+only structural / accounting corrections, with no new parameters:
 
-- Reference book tilts toward the anchor sleeve (ANCHOR_W 0.65, weekly
-  momentum overlay halved to 0.1), blended moderately into the outer/raw
-  references, with slightly higher anchor QP risk aversion (13.5) and a
-  higher confidence floor.
-- Drift phases forget old hours moderately faster (FADING 0.0005 -> 0.002),
-  instead of the earlier 0.006.
-- Anchor alpha shrinks the JITOSOL/SOL legs (x0.75): their drift estimates
-  share pair-spread noise and the pair sleeve already trades the spread.
-- Joint book trusts the reference more (REFERENCE 75), demands trades earn
-  their cost sooner (HOLD 40), fills gross where it adds least risk
-  (GROSS_BONUS 8e-5), and weights long-run variance more (LONG_RUN 0.9).
-- Execution: wider band, less conservative sync, lower JITOSOL/SOL variance
-  penalty, stressed fees marked up more, and the posterior pair tilt removed
-  (the pair was counted three times across sleeves).
+- Execution: wider no-trade band with one-step adjustment to target (linear
+  costs make frequent small steps pure fee leakage); JITOSOL/SOL shared
+  impact as a cross term instead of double-charged diagonal inflation;
+  stress decisions need a symmetric minimum interval so one-hour blips
+  never trade; held book snapped to the weight grid.
+- Risk: stress variance readings combined by geometric mean instead of max
+  (no systematic spike uplift); depth stress symmetric (deep pools are a
+  calm signal, not just absence of stress); factor penalty scaled with
+  stress and charged in variance units.
+- Joint book: forward variance mixes over the holding period instead of
+  extrapolating the current regime; the 24h volatility profile enters at
+  half weight, averaged in log space.
+- Volatility: profile reading taken in logs, matching the log-variance
+  model, capped symmetrically.
+- Challenger: market term demeaned (bs - 1) so the relative beta tilt does
+  not reintroduce a common component into the demeaned alpha; stress
+  estimate unified with risk.js.
+- Optimizer: exact dual QP for the gross cap instead of proportional
+  projection (no relative-weight distortion); coordinate descent swept to
+  convergence instead of a fixed sweep count.
 
-Public samples (32 paths, in-sample): Sharpe 7.212 vs head 6.700,
-delta +0.512, double-cost delta +0.684, mean gross 0.591.
+Public samples (32 paths, in-sample): Sharpe 7.239 vs head 6.700,
+delta +0.539, SE 0.133, double-cost delta +0.558, mean gross 0.564,
+turnover 0.99x head.

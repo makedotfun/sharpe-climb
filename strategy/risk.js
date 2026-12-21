@@ -130,18 +130,30 @@ function applyStressScale(base, scale, mktDepMult) {
 /** Regularized stress-adjusted covariance matrix for primary portfolio optimization. */
 export function stressCovariance(st) {
   const base = fillShrunkCov(st.cov, 1e-7, 1 - DIAG_SHRINK, st.buf.outCov);
-  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * Math.min(0, st.mktDepthDev));
+  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * st.mktDepthDev);
   const scale = st.buf.scale;
+  let stressVar = 0;
   for (let i = 0; i < M; i++) {
+    // Closing returns and bar ranges are two readings of the same variance ratio; averaging them in logs
+    // replaces the larger of the two, which is biased up by whichever reading happened to spike. Depth is
+    // a regime reading too, and it cuts both ways: pools deeper than their recent average are the calm
+    // regime, not merely the absence of stress, so the depth term is not floored at one either.
     const vr = Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7));
     const gr = Math.max(1, st.gkFast[i] / Math.max(st.gkSlow[i], 1e-8));
-    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * Math.min(0, st.symDepthDev[i]));
-    scale[i] = Math.sqrt(Math.max(vr, gr)) * fDep;
+    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * st.symDepthDev[i]);
+    scale[i] = (vr * gr) ** 0.25 * fDep;
+    stressVar += scale[i] * scale[i] / M;
   }
   applyStressScale(base, scale, mktDepMult);
   const bs = fillBetas(st);
-  const msd = meanSlowSd(st);
-  const mv = FACTOR_PEN * msd * msd;
+  // The factor penalty is a variance, so it scales with the same stress multiplier as the covariance it
+  // sits beside; left fixed, it shrinks relative to the book exactly when common jumps in the stressed
+  // regime make factor exposure dearest (stressed hours correlate about 0.68 against 0.59 calm).
+  // The penalty is a variance, so its level is the mean variance, not the squared mean
+  // standard deviation, which understates it whenever volatilities differ across symbols.
+  let meanVar = 0;
+  for (let i = 0; i < M; i++) meanVar += Math.max(st.varSlow[i], 1e-7) / M;
+  const mv = FACTOR_PEN * meanVar * stressVar * mktDepMult;
   for (let i = 0; i < M; i++) {
     const row = base[i];
     const mbi = mv * bs[i];
@@ -153,11 +165,11 @@ export function stressCovariance(st) {
 /** Stress-adjusted covariance matrix for secondary sleeve optimization. */
 export function baseStressCovariance(st, symDepthDev, mktDepthDev) {
   const base = fillShrunkCov(st.cov, 1e-7, 1, st.outCov);
-  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * Math.min(0, mktDepthDev));
+  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * mktDepthDev);
   const scale = st.scale;
   for (let i = 0; i < M; i++) {
     const fVol = Math.sqrt(Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7)));
-    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * Math.min(0, symDepthDev[i]));
+    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * symDepthDev[i]);
     scale[i] = fVol * fDep;
   }
   applyStressScale(base, scale, mktDepMult);
