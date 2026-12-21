@@ -3,7 +3,8 @@
 The head's final book weighs its whole-prefix forecast against the reference book of the other sleeves. This change
 leans that balance toward the reference and toward the sleeves themselves, and makes every layer trade less often:
 
-- `joint-book.js`: the reference book's weight rises (REFERENCE 55 to 60) and risk aversion a little (38 to 40).
+- `joint-book.js`: the reference book's weight rises (REFERENCE 55 to 62) while risk aversion falls (38 to 30), so
+  the lean toward the reference is not paid for with a smaller book (attempt 2, below).
 - `index.js`: the baseline head book carries more of the reference blend (OUTER_HEAD_W 0.3 to 0.4) and the anchor
   sleeve more of the baseline (ANCHOR_W 0.35 to 0.45).
 - `execution.js`: the no-trade band doubles (BAND 1.4 to 2.8, in units of the trade's cost), and a trade that does
@@ -26,3 +27,12 @@ drifts, the JITOSOL/SOL spread), the gain is about zero (−0.003 and −0.035 o
 +0.056 and +0.001). So the samples say the head over-trades its forecast; our generator, whose drifts are exactly
 what the drift posterior assumes, cannot see it. The change is a bet that the house's process is closer to the
 samples than to our generator, sized so that being wrong costs little: turnover and costs fall either way.
+
+Attempt 2. The first attempt (REFERENCE 60, AVERSION 40) was refused on the gross floor: mean gross 0.4752 on the
+check's paths against the 0.5 floor, though the public samples showed 0.512. Raising both constants had grown the
+joint book's denominator from 93 to 100 and shrunk every position by about 7%. This attempt keeps the lean toward
+the reference (REFERENCE 62) and instead lowers risk aversion to 30, for a denominator of 92 — a slightly larger
+book than the head's, not a smaller one. On the public samples: Sharpe 6.85 against the head's 6.70 (Δ̂ +0.152,
+SE 0.076, ρ 0.997), mean gross 0.551, invested 99.4%, turnover 0.99x the head's, Δ̂ at double costs +0.218. If the
+check's paths again run about 0.037 below the samples on gross, the scored gross lands near 0.51, above the floor;
+that gap is one observation, not a law, and the margin is still thin.
