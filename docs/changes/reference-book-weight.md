@@ -1,19 +1,16 @@
-# Increase the joint book's reference weight
+# Scale joint-book risk by forecast strength and history
 
-Raise the covariance-metric reference weight from 55 to 100 in the final
-joint-book optimization. Both the implied reference returns and their
-matching risk penalty retain the same coefficient. This isolates how much
-the final book trusts its reference rather than also changing drift,
-execution timing, the trade band, or gross exposure rules.
+Restore the reference weight to 55. The final optimizer now scales its
+covariance penalty with the length of the observed history and the combined
+forecast relative to each asset's own volatility. This limits how much
+increasingly strong, overlapping forecasts can raise risk late in a path.
+The multiplier stays between 0.5 and 2.5. Trade costs and decision times
+are unchanged.
 
-On the 32 public sample paths against head `aafda5b`, after costs:
+On 32 public paths against aafda5b, net Sharpe rose from 6.7001 to 7.0061
+(+0.3060). The gain at double costs was +0.1118. Mean gross was 0.5256,
+invested share 99.42%, and turnover 1.003 times baseline. Both runs agreed
+and the local code gate passed.
 
-| Measure | Head | Candidate |
-| --- | ---: | ---: |
-| Sharpe | 6.7001 | 6.7794 |
-| Mean gross exposure | 0.5466 | 0.5567 |
-| Turnover per hour | 0.002970 | 0.002896 |
-
-The paired Sharpe gain was +0.0793 at normal costs and +0.1391 at double
-costs. The normal-cost gain did not clear the +0.3350 sample margin. The
-public paths are in-sample; these results do not predict the desk verdict.
+These samples informed the design. The paired test did not pass (margin
+0.3350, SE 0.1578, t = -0.184). The desk evaluates fresh paths.
