@@ -7,7 +7,7 @@ import { SYMBOLS } from './universe.js';
 const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
-const ANC_LAMBDA = 2.0;
+const ANC_LAMBDA = 3.5;
 const CHAL_GAMMA = 3.5;
 const FACTOR_PEN = 2.0;
 const DIAG_BETA = 2.3;
