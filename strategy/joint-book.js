@@ -98,16 +98,6 @@ function impliedReturns(book, { beta, market, idio, shared }) {
   return mu;
 }
 
-// Forecasts grow as more observations accumulate and the drift posterior shrinks less.
-// Temper that growth so the last decisions do not dominate risk. Use a partial
-// adjustment for signal strength, since the sleeves share much of their evidence.
-function riskScale(mu, idio, hours) {
-  const energy = mu.reduce((sum, x, i) => sum + x * x / idio[i], 0);
-  const strength = sqrt(8760 * energy / M); // RMS annual signal per unit of own volatility
-  const maturity = sqrt(min(hours, 480) / 300);
-  return max(0.5, min(2.5, maturity * (strength / 4) ** 0.25));
-}
-
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
@@ -116,12 +106,19 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const mu = view.mu.map((x, i) => x + REFERENCE * implied[i]);
-    const aversion = (AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE) * riskScale(mu, view.idio, vol.n);
+    // In stress, price risk on the whole position, including the reference allocation.
+    const aversion = stressed ? 1.25 * (AVERSION * STRESS_AVERSION + REFERENCE) : AVERSION + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    // Widen the no-trade band as a position builds. Outside stress, bias it toward
+    // keeping inventory so a fading signal need not immediately undo an expensive fill.
+    // Both adjustments vanish at zero inventory and on a switch into stress.
+    const fee = costs.map((c) => c / hold);
+    const carry = (i) => stressed ? 0 : 0.5 * fee[i] * Math.tanh(20 * held[i]);
+    const band = (c, i) => stressed ? c : c * (1 + 0.75 * min(1, 12 * abs(held[i])));
     return bestBook({
-      mu, v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + REFERENCE * implied[i] + carry(i)),
+      v: view.idio.map((x) => aversion * x), k: fee.map(band),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
