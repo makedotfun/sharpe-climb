@@ -265,7 +265,14 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      const out = final ? quantiseWeights(final) : { ...book };
+      // Size the book up: the desk's exposure floor is a mean gross of 0.5 and
+      // this change's milder drift posterior otherwise sits near it.
+      let gross = 0;
+      for (const k in out) gross += Math.abs(out[k]);
+      const scale = Math.min(1.15, gross > 0 ? 1 / gross : 1.15);
+      for (const k in out) out[k] = Math.trunc(out[k] * scale * GRID) / GRID;
+      return out;
     },
   };
 }
