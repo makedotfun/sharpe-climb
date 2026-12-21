@@ -52,6 +52,7 @@ export function createDriftState() {
     shadowVar: 1e-8,
     shadowN: 0,
     emaSp: 0,
+    emaRet: new Array(M).fill(0),
     spPrev: 0,
     spSigPrev: 0,
     spPnl: 0,
@@ -184,6 +185,7 @@ export function updateDriftState(st, hour, cNow, lp) {
       mktRet += rets[i] / M;
       gk[i] = barRangeVar(hour.bars[SYMBOLS[i]]);
     }
+    for (let i = 0; i < M; i++) st.emaRet[i] += (rets[i] - st.emaRet[i]) / 24;
     updateShadow(st, rets, spNow);
     updateDriftAccum(st, rets, mktRet, hour);
     updateCovAndVol(st, rets, gk, hour);
@@ -215,7 +217,7 @@ export function driftAlpha(st, conf) {
   const out = st.buf.alpha;
   let mean = 0;
   for (let i = 0; i < M; i++) {
-    out[i] = mu[i] + nu * Math.tanh(mu[i] / denom);
+    out[i] = mu[i] + nu * Math.tanh(mu[i] / denom) - 0.3 * nu * Math.tanh(st.emaRet[i] * 24 / denom);
     mean += out[i] / M;
   }
   for (let i = 0; i < M; i++) out[i] -= mean;
