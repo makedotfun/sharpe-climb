@@ -8,7 +8,7 @@ const GAMMA = 26.5;
 const SYNC_GAMMA = 22.5;
 const JS_MULT = 1.35;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
+const BAND = 2.5;
 const STEP_DAY = 0.88;
 const STEP_INIT = 0.8;
 const HEAD_ANCHOR = 0.2;
@@ -73,7 +73,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
     const variance = i === 2 || i === 5 ? f.risk[i] * JS_MULT : f.risk[i];
     v[i] = gamma * (variance * (variance / 0.000025) ** 0.15);
   }
-  const horizon = (isInit ? 432 : 192) * clip((22 - dayFloat) / 5, 0.3, 1);
+  const horizon = (isInit ? 432 : 256) * clip((22 - dayFloat) / 5, 0.3, 1);
   const stressFee = 1 + 0.6 * f.stress;
   const fees = new Array(8);
   for (let i = 0; i < 8; i++) fees[i] = (FEE_MULT * costs[i] / horizon) * stressFee;
