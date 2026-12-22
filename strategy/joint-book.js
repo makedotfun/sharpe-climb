@@ -101,25 +101,35 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
-  const hist = Array.from({ length: M }, () => []), histRaw = Array.from({ length: M }, () => []), histMkt = [], histMed = [];
+  const histRaw = Array.from({ length: M }, () => []), histMkt = [];
   const zOf = (h, win, skip) => { const end = h.length - skip, n = Math.min(win, end); if (n < 24) return 0; let s = 0, q = 0; for (let t = end - n; t < end; t++) { s += h[t]; q += h[t] * h[t]; } const sd = Math.sqrt(q / n); return sd > 0 ? s / (Math.sqrt(n) * sd) : 0; };
   const oppZ = (zs, zl) => zs * zl < 0 ? Math.min(1, Math.min(Math.abs(zs), Math.abs(zl)) / 1.5) : 0;
   const dead = (o, k, thr) => o < thr ? 0 : k * (o - thr) / (1 - thr);
-  const phWin = (i, k, thr, sw, lw, gap) => dead(oppZ(zOf(hist[i], sw, 0), zOf(hist[i], lw, sw + (gap || 0))), k, thr);
   const advOf = (i, win, w) => { const h = histRaw[i], n = Math.min(win, h.length); if (n < 48) return 0.5; let dn = 0, tot = 0; for (let t = h.length - n; t < h.length; t++) { tot += h[t] * h[t]; if (h[t] < 0) dn += h[t] * h[t]; } if (!(tot > 0)) return 0.5; const ds = dn / tot; return w >= 0 ? ds : 1 - ds; };
   const jsOf = (i, win) => { const h = histRaw[i], n = Math.min(win, h.length); if (n < 48) return 0; let rv = 0, bv = 0; for (let t = h.length - n; t < h.length; t++) { rv += h[t] * h[t]; if (t > h.length - n) bv += Math.abs(h[t]) * Math.abs(h[t - 1]); } bv *= Math.PI / 2; return rv > 0 ? Math.max(0, 1 - bv / rv) : 0; };
-  let betaCache = { n: -1 };
-  const betaResid = (win, clamp) => { const n = histMkt.length, key = win + ':' + clamp; if (betaCache.n === n && betaCache[key]) return betaCache[key]; const L = Math.min(win, n), out = Array.from({ length: M }, () => []); if (L >= 96) { let mm = 0; for (let t = n - L; t < n; t++) mm += histMkt[t]; mm /= L; let vm = 0; for (let t = n - L; t < n; t++) vm += (histMkt[t] - mm) ** 2; for (let i = 0; i < M; i++) { let mi = 0; for (let t = n - L; t < n; t++) mi += histRaw[i][t]; mi /= L; let cv = 0; for (let t = n - L; t < n; t++) cv += (histRaw[i][t] - mi) * (histMkt[t] - mm); let beta = vm > 0 ? cv / vm : 1; if (clamp) beta = Math.max(0, Math.min(2, beta)); for (let t = Math.max(0, n - 800); t < n; t++) out[i].push(histRaw[i][t] - beta * histMkt[t]); } } if (betaCache.n !== n) betaCache = { n }; return betaCache[key] = out; };
-  const phBeta = (i, k, thr, sw, lw, win, clamp) => { const h = betaResid(win || 336, clamp)[i]; return dead(oppZ(zOf(h, sw, 0), zOf(h, lw, sw)), k, thr); };
-  const wBeta = (xs, ms, ws) => { let sw = 0, sx = 0, sm = 0; for (let t = 0; t < xs.length; t++) { sw += ws[t]; sx += ws[t] * xs[t]; sm += ws[t] * ms[t]; } if (!(sw > 0)) return 1; const mx = sx / sw, mm = sm / sw; let cv = 0, vm = 0; for (let t = 0; t < xs.length; t++) { cv += ws[t] * (xs[t] - mx) * (ms[t] - mm); vm += ws[t] * (ms[t] - mm) ** 2; } return vm > 0 ? cv / vm : 1; };
-  let betaECache = { n: -1 };
-  const betaEst = (mode, win) => { const n = histMkt.length, key = mode + ':' + win; if (betaECache.n === n && betaECache[key]) return betaECache[key]; const L = Math.min(win, n), out = Array.from({ length: M }, () => []); if (L >= 96) { const mkt = histMkt.slice(n - L), med = histMed.slice(n - L); const absSorted = mkt.map(Math.abs).sort((a, b) => a - b); const medAbs = absSorted[Math.floor(L / 2)], trimAbs = absSorted[Math.floor(L * 0.9)]; const wOf = (t) => mode.startsWith('vw1') ? Math.abs(mkt[t]) : mode === 'vw15' ? Math.pow(Math.abs(mkt[t]), 1.5) : mode === 'vw2' ? mkt[t] * mkt[t] : mode === 'ivw' ? 1 / (Math.abs(mkt[t]) + 1e-4) : mode === 'ew72' ? Math.pow(0.5, (L - 1 - t) / 72) : mode.startsWith('ew168') ? Math.pow(0.5, (L - 1 - t) / 168) : mode === 'down' ? (mkt[t] < 0 ? 1 : 0) : mode === 'up' ? (mkt[t] >= 0 ? 1 : 0) : mode === 'trim' ? (Math.abs(mkt[t]) <= trimAbs ? 1 : 0) : 1; const ws = mkt.map((_, t) => wOf(t)); for (let i = 0; i < M; i++) { const xs = histRaw[i].slice(n - L); let betaAt; if (mode === 'signreg' || mode === 'volreg' || mode === 'volregnow') { const hi = (t) => mode === 'signreg' ? mkt[t] < 0 : Math.abs(mkt[t]) > medAbs; const wHi = mkt.map((_, t) => hi(t) ? 1 : 0), wLo = mkt.map((_, t) => hi(t) ? 0 : 1); const bHi = wBeta(xs, mkt, wHi), bLo = wBeta(xs, mkt, wLo); if (mode === 'volregnow') { const b = Math.abs(mkt[L - 1]) > medAbs ? bHi : bLo; betaAt = () => b; } else betaAt = (mt) => (mode === 'signreg' ? mt < 0 : Math.abs(mt) > medAbs) ? bHi : bLo; } else if (mode === 'loo') { const loo = mkt.map((m, t) => (M * m - xs[t]) / (M - 1)); const b = wBeta(xs, loo, ws); betaAt = () => b; for (let t = Math.max(0, n - 800); t < n; t++) out[i].push(histRaw[i][t] - b * ((M * histMkt[t] - histRaw[i][t]) / (M - 1))); continue; } else if (mode === 'medmkt') { const b = wBeta(xs, med, ws); for (let t = Math.max(0, n - 800); t < n; t++) out[i].push(histRaw[i][t] - b * histMed[t]); continue; } else if (mode === 'medslope') { const rs = []; for (let t = 0; t < L; t++) if (Math.abs(mkt[t]) > medAbs) rs.push(xs[t] / mkt[t]); rs.sort((a, b) => a - b); const b = rs.length ? rs[Math.floor(rs.length / 2)] : 1; betaAt = () => b; } else { let b = wBeta(xs, mkt, ws); const sm = mode.match(/shrink(\d+)$/); if (sm) b *= parseInt(sm[1]) / 100; else if (mode.includes('ad')) { let mx = 0, mm2 = 0; for (let t = 0; t < L; t++) { mx += xs[t]; mm2 += mkt[t]; } mx /= L; mm2 /= L; let cv = 0, vx = 0, vm2 = 0; for (let t = 0; t < L; t++) { cv += (xs[t] - mx) * (mkt[t] - mm2); vx += (xs[t] - mx) ** 2; vm2 += (mkt[t] - mm2) ** 2; } const r2 = vx > 0 && vm2 > 0 ? Math.min(0.999, cv * cv / (vx * vm2)) : 0; const t2 = r2 * (L - 2) / (1 - r2); let f = 0.5; if (mode.endsWith('adr2b')) f = 0.3 + 0.7 * r2; else if (mode.endsWith('adr2')) f = Math.max(0.2, Math.min(1, r2)); else if (mode.endsWith('adsqrt')) f = Math.sqrt(r2); else if (mode.endsWith('adinv')) f = 1 - 0.5 * r2; else if (mode.endsWith('adt36')) f = t2 / (t2 + 36); else if (mode.endsWith('adt225')) f = t2 / (t2 + 225); else if (mode.endsWith('adt100c')) f = Math.max(0.3, Math.min(0.7, t2 / (t2 + 100))); else if (mode.endsWith('adt100s')) f = 0.25 + 0.5 * t2 / (t2 + 100); else if (mode.endsWith('adt100')) f = t2 / (t2 + 100); else if (mode.endsWith('adbeta2')) f = b !== 0 ? Math.max(0.25, Math.min(1, 0.5 / Math.abs(b))) : 1; else if (mode.endsWith('adbeta05')) f = 1 / (1 + 0.5 * Math.abs(b)); else if (mode.endsWith('adbeta2x')) f = 1 / (1 + 2 * Math.abs(b)); else if (mode.endsWith('adbetac')) f = Math.max(0.3, Math.min(0.7, 1 / (1 + Math.abs(b)))); else if (mode.endsWith('adbeta')) f = 1 / (1 + Math.abs(b)); b *= f; } betaAt = () => b; } for (let t = Math.max(0, n - 800); t < n; t++) out[i].push(histRaw[i][t] - betaAt(histMkt[t]) * histMkt[t]); } } if (betaECache.n !== n) betaECache = { n }; return betaECache[key] = out; };
-  const phBetaE = (i, k, thr, sw, lw, mode, win) => { const h = betaEst(mode, win || 144)[i]; return dead(oppZ(zOf(h, sw, 0), zOf(h, lw, sw)), k, thr); };
-  const sdLeg = (i, win) => { const h = histRaw[i], nn = Math.min(win, h.length); if (nn < 48) return 0; let q = 0; for (let t = h.length - nn; t < h.length; t++) q += h[t] * h[t]; return Math.sqrt(q / nn); };
-  const disHist = Array.from({ length: M }, () => []); let dzCache = { n: -1, z: null };
-  const disZ = (dis, i) => { if (dzCache.n !== vol.n) { const z = new Array(M).fill(0); for (let j = 0; j < M; j++) { const h = disHist[j], nn = Math.min(336, h.length); if (nn >= 96) { let s = 0, q = 0; for (let t = h.length - nn; t < h.length; t++) { s += h[t]; q += h[t] * h[t]; } const mu = s / nn, sd = Math.sqrt(Math.max(0, q / nn - mu * mu)); z[j] = sd > 0 ? (dis.abs[j] - mu) / sd : 0; } h.push(dis.abs[j]); if (h.length > 800) h.shift(); } dzCache = { n: vol.n, z }; } return dzCache.z[i]; };
-  const disHist2 = Array.from({ length: M }, () => []); let dz2Cache = { n: -1, z: null };
-  const disZ2 = (dis, i) => { if (dz2Cache.n !== vol.n) { const z = new Array(M).fill(0); for (let j = 0; j < M; j++) { const h = disHist2[j], nn = Math.min(64, h.length); if (nn >= 16) { let s = 0, q = 0; for (let t = h.length - nn; t < h.length; t++) { s += h[t]; q += h[t] * h[t]; } const mu = s / nn, sd = Math.sqrt(Math.max(0, q / nn - mu * mu)); z[j] = sd > 0 ? (dis.abs[j] - mu) / sd : 0; } h.push(dis.abs[j]); if (h.length > 800) h.shift(); } dz2Cache = { n: vol.n, z }; } return dz2Cache.z[i]; };
+  // Residuals after removing half the trailing 144h market beta (shrunk beta).
+  let residCache = { n: -1, out: null };
+  const shrunkResid = () => {
+    const n = histMkt.length;
+    if (residCache.n === n) return residCache.out;
+    const L = Math.min(144, n), out = Array.from({ length: M }, () => []);
+    if (L >= 96) {
+      const mkt = histMkt.slice(n - L);
+      for (let i = 0; i < M; i++) {
+        const xs = histRaw[i].slice(n - L);
+        let sx = 0, sm = 0;
+        for (let t = 0; t < L; t++) { sx += xs[t]; sm += mkt[t]; }
+        const mx = sx / L, mm = sm / L;
+        let cv = 0, vm = 0;
+        for (let t = 0; t < L; t++) { cv += (xs[t] - mx) * (mkt[t] - mm); vm += (mkt[t] - mm) ** 2; }
+        const b = (vm > 0 ? cv / vm : 1) * 0.5;
+        for (let t = Math.max(0, n - 800); t < n; t++) out[i].push(histRaw[i][t] - b * histMkt[t]);
+      }
+    }
+    residCache = { n, out };
+    return out;
+  };
+  const phBetaE = (i) => dead(oppZ(zOf(shrunkResid()[i], 72, 0), zOf(shrunkResid()[i], 264, 72)), 0.2, 0.1);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
   function target(costs, reference) {
@@ -141,7 +151,7 @@ export function createJointBook() {
         const { o, h, l } = hour.bars[SYMBOLS[i]];
         variance[i] = barVariance(Math.log(o), Math.log(h), Math.log(l), logClose[i], logClose[i] - r[i]);
       }
-      const mr = r.reduce((a, b) => a + b, 0) / M; histMkt.push(mr); if (histMkt.length > 800) histMkt.shift(); { const sr = [...r].sort((a, b) => a - b); histMed.push(sr[Math.floor(M / 2)]); if (histMed.length > 800) histMed.shift(); } for (let i = 0; i < M; i++) { hist[i].push(r[i] - mr); histRaw[i].push(r[i]); if (hist[i].length > 800) { hist[i].shift(); histRaw[i].shift(); } }
+      const mr = r.reduce((a, b) => a + b, 0) / M; histMkt.push(mr); if (histMkt.length > 800) histMkt.shift(); for (let i = 0; i < M; i++) { histRaw[i].push(r[i]); if (histRaw[i].length > 800) histRaw[i].shift(); }
       vol.push(hourOfDay, r, variance, ok, edge);
     },
     decide(hourOfDay, costs, book, dis) {
@@ -151,7 +161,7 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.55; for (let i = 0; i < M; i++) { const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.12, Math.min(0.25, 0.25 - 0.4 * Math.max(0, advOf(i, 168, next[i]) - 0.5))), Math.max(0.18, Math.min(0.25, 0.25 - 0.12 * Math.max(0, jsOf(i, 168) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.75, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i, 0.2, 0.1, 72, 264, 'shrink50', 144)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i, 0.2, 0.1, 72, 264, 'shrink50', 144))) + (0.3 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.1)))); const dl = x - held[i]; if (useBand && Math.abs(dl) < 2.5 * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
+        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.55; for (let i = 0; i < M; i++) { const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(0.25, 0.25 - 0.2 * Math.max(0, advOf(i, 168, next[i]) - 0.5))), Math.max(0.16, Math.min(0.25, 0.25 - 0.18 * Math.max(0, jsOf(i, 168) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.75, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.3 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.1)))); const dl = x - held[i]; if (useBand && Math.abs(dl) < 2.5 * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
       }
       return held;
     },

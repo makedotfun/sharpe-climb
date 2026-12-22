@@ -9,28 +9,11 @@ import { createJointBook } from './joint-book.js';
 import { solveL1QPExact as solveL1QP } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
-
-const M = SYMBOLS.length;
-const GRID = 1000000;
-const HOUR_MS = 3600000;
-const MOM_REB_MS = 168 * HOUR_MS;
-const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.06;
-const MOM_DAMP = 0.55;
-const QP_CAP = 1.0;
-const ANCHOR_GAMMA = 12.2;
-const PRIM_GAMMA = 11.6;
-const COST_MULT = 0.11;
-const INIT_COST_MULT = 0.018;
-const INIT_L2 = 2.4;
-const DAILY_L2 = 1.8;
-const L2_EXIT_MULT = 0.35;
-const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
-const RAW_HEAD_W = 0.5;
-
+const M = SYMBOLS.length; const GRID = 1000000; const HOUR_MS = 3600000; const MOM_REB_MS = 168 * HOUR_MS;
+const QP_MS = 24 * HOUR_MS; const ANCHOR_W = 0.35; const ANCHOR_MOM = 0.2; const PRIM_MOM = 0.06;
+const MOM_DAMP = 0.55; const QP_CAP = 1.0; const ANCHOR_GAMMA = 12.2; const PRIM_GAMMA = 11.6;
+const COST_MULT = 0.11; const INIT_COST_MULT = 0.018; const INIT_L2 = 2.4; const DAILY_L2 = 1.8;
+const L2_EXIT_MULT = 0.35; const MIN_WARMUP = 168; const OUTER_HEAD_W = 0.3; const RAW_HEAD_W = 0.5;
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
   let impact = 0;
@@ -39,7 +22,6 @@ function estimateCost(symbol, bar) {
   }
   return (fee + SLIPPAGE_BPS) / 10000 + impact;
 }
-
 function normaliseBook(srcA, wA, srcB, wB, out) {
   let gross = 0;
   for (let i = 0; i < M; i++) {
@@ -49,7 +31,6 @@ function normaliseBook(srcA, wA, srcB, wB, out) {
   const scale = gross > 1 ? 1 / gross : 1;
   for (let i = 0; i < M; i++) out[i] = Math.trunc(out[i] * scale * GRID) / GRID;
 }
-
 function quantiseWeights(vec) {
   let gross = 0;
   for (let i = 0; i < M; i++) gross += Math.abs(vec[i]);
@@ -61,7 +42,6 @@ function quantiseWeights(vec) {
   }
   return out;
 }
-
 function demeanedLogRet(closes, win) {
   const rets = new Array(M).fill(null);
   let sum = 0;
@@ -81,42 +61,18 @@ function demeanedLogRet(closes, win) {
   }
   return rets;
 }
-
-
-function xsShape(x, mode) {
+function rankShape(x) {
   const n = x.length; let mean = 0; for (const v of x) mean += v / n;
   const c = Array.from(x, (v) => v - mean);
   let rms = 0; for (const v of c) rms += (v * v) / n; rms = Math.sqrt(rms);
   if (!(rms > 0)) return c;
-  let y;
-  if (mode === 'rank' || mode === 'blendrank') {
-    const order = c.map((v, i) => [v, i]).sort((a, b) => a[0] - b[0]);
-    y = new Array(n); order.forEach(([, i], r) => { y[i] = (r - (n - 1) / 2) / ((n - 1) / 2); });
-    if (mode === 'blendrank') {
-      let ry = 0; for (const v of y) ry += (v * v) / n;
-      const s = rms / Math.sqrt(ry);
-      return c.map((v, i) => 0.5 * v + 0.5 * y[i] * s);
-    }
-  } else if (mode === 'winsor1' || mode === 'winsor07') {
-    const k = (mode === 'winsor07' ? 0.7 : 1.0) * rms;
-    y = c.map((v) => Math.max(-k, Math.min(k, v)));
-  } else if (mode === 'tanh1') y = c.map((v) => Math.tanh(v / rms));
-  else if (mode === 'sign') y = c.map((v) => Math.sign(v));
-  else if (mode === 'pow05') y = c.map((v) => Math.sign(v) * Math.sqrt(Math.abs(v / rms)));
-  else if (mode === 'pow2') y = c.map((v) => Math.sign(v) * (v / rms) ** 2);
-  else if (mode === 'top2') {
-    const s = [...c].sort((a, b) => b - a), hi = s[1], lo = s[n - 2];
-    y = c.map((v) => (v >= hi || v <= lo ? v : 0));
-  } else if (mode === 'dropext') {
-    const mx = Math.max(...c), mn = Math.min(...c);
-    y = c.map((v) => (v === mx || v === mn ? 0 : v));
-  } else y = c;
+  const order = c.map((v, i) => [v, i]).sort((p, q) => p[0] - q[0]);
+  const y = new Array(n); order.forEach(([, i], r) => { y[i] = (r - (n - 1) / 2) / ((n - 1) / 2); });
   let ym = 0; for (const v of y) ym += v / n;
-  y = y.map((v) => v - ym);
-  let yr = 0; for (const v of y) yr += (v * v) / n; yr = Math.sqrt(yr);
-  return yr > 0 ? y.map((v) => (v * rms) / yr) : c;
+  const yd = y.map((v) => v - ym);
+  let yr = 0; for (const v of yd) yr += (v * v) / n; yr = Math.sqrt(yr);
+  return yr > 0 ? yd.map((v) => (v * rms) / yr) : c;
 }
-
 function momZ(d) {
   const z = new Array(M).fill(0); if (!d) return z;
   let sd = 0, cnt = 0;
@@ -141,37 +97,16 @@ function momFinish(sc) {
   if (gross <= 0) return null;
   return sc.map((x) => x / gross);
 }
-function momHeadScore(closes) {
-  const sc = new Array(M).fill(0);
-  const d168 = demeanedLogRet(closes, 168), d336 = demeanedLogRet(closes, 336);
-  for (let i = 0; i < M; i++) {
-    if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
-    if (d336 !== null && d336[i] !== null) sc[i] += 2 * d336[i];
-  }
-  return sc;
-}
-function momVol(closes, win) {
-  const vol = new Array(M).fill(0.01);
-  for (let i = 0; i < M; i++) {
-    const a = closes[i], n = Math.min(win, a.length - 1);
-    if (n < 12) continue;
-    let s = 0; for (let t = 0; t < n; t++) { const r = Math.log(a[a.length - 1 - t] / a[a.length - 2 - t]); s += r * r; }
-    vol[i] = Math.max(1e-4, Math.sqrt(s / n));
-  }
-  return vol;
-}
-
 function computeMomentumBook(closes) {
   const sc = new Array(M).fill(0);
   for (const w of [24, 72, 168, 336]) {
     const d = demeanedLogRet(closes, w);
     if (!d || d.some((v) => v === null)) continue;
-    const r = xsShape(d, 'rank'); for (let i = 0; i < M; i++) sc[i] += r[i];
+    const r = rankShape(d); for (let i = 0; i < M; i++) sc[i] += r[i];
   }
   for (const [a, b] of [[0, 24], [24, 72], [72, 168], [168, 336]]) { const z = momZ(demeanedLag(closes, a, b)); for (let i = 0; i < M; i++) sc[i] += z[i]; }
   return momFinish(sc);
 }
-
 function createBaselineSleeve() {
   const closes = Array.from({ length: M }, () => []);
   const drift = createDriftState();
@@ -189,7 +124,6 @@ function createBaselineSleeve() {
   let primQp = new Array(M).fill(0);
   let primWork = new Array(M).fill(0);
   let qpReady = false;
-
   return {
     drift,
     headVec,
@@ -200,7 +134,6 @@ function createBaselineSleeve() {
       }
       updateDriftState(drift, hour, cNow, lp);
       updateAnchorState(anchor, hour, lp, drift.symDepthDev);
-
       let changed = false;
       if (hour.t - lastMomReb >= MOM_REB_MS) {
         const nextMom = computeMomentumBook(closes);
@@ -224,7 +157,6 @@ function createBaselineSleeve() {
         const nextA = solveL1QP(aMu, aCov, costs, anchorQp, ANCHOR_GAMMA / anchorConfidence(anchor), cm, QP_CAP, 0, 0, anchorWork);
         anchorWork = anchorQp;
         anchorQp = nextA;
-
         const conf = driftConfidence(drift);
         const pMu = driftAlpha(drift, conf);
         const pCov = stressCovariance(drift);
@@ -251,7 +183,6 @@ function createBaselineSleeve() {
     },
   };
 }
-
 // Pool openings are compared to the previous close. Each first hop enters once.
 function observeBar(hour, lp, last, oldDepth, ok) {
   const gaps = new Float64Array(M), r = new Float64Array(M);
@@ -273,7 +204,6 @@ function observeBar(hour, lp, last, oldDepth, ok) {
   const y = new Float64Array([r[0], r[1], r[3], r[4], 0.5 * (r[2] + r[5]), r[6], r[7]]);
   return { y, r, u: u / M, depth: depth / M, gap, edge, spread: lp[2] - lp[5], ok, hour: (hour.t / HOUR_MS) % 24 };
 }
-
 function createForecast(joint) {
   const estimate = createEstimator(), last = new Float64Array(M), oldDepth = new Float64Array(M);
   let ready = false, carried = false;
@@ -294,7 +224,6 @@ function createForecast(joint) {
     return value;
   };
 }
-
 function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, lateEntered, target) {
   for (let i = 0; i < M; i++) target[i] = weight * headVec[i] + (1 - weight) * chalVec[i];
   applyAdaptiveBand(holder, drift, target, costs, tUse, lateEntered);
@@ -302,14 +231,33 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   for (let i = 0; i < M; i++) holder.curBook[i] = target[i];
   return quantiseWeights(holder.curBook);
 }
-
+// Disagreement between the head book and the challenger book, plus the
+// horizon-relative gap between the challenger and the drift mean.
+function disagreement(baseline, chal) {
+  const dis = { abs: [], rel: [], hzRel: [] };
+  const hMu = []; let mc = 0, mh = 0;
+  for (let i = 0; i < M; i++) {
+    const d = baseline.drift;
+    hMu[i] = d.driftDen[i] > 0 ? d.driftNum[i] / d.driftDen[i] : 0;
+    mc += chal.chalVec[i] / M; mh += hMu[i] / M;
+  }
+  let vc = 0, vh = 0;
+  for (let i = 0; i < M; i++) { vc += (chal.chalVec[i] - mc) ** 2 / M; vh += (hMu[i] - mh) ** 2 / M; }
+  const sc = Math.sqrt(vc) || 1, sh = Math.sqrt(vh) || 1;
+  for (let i = 0; i < M; i++) {
+    const h = baseline.headVec[i], c = chal.chalVec[i];
+    dis.abs[i] = Math.abs(h - c);
+    dis.rel[i] = Math.abs(h - c) / (Math.abs(h) + Math.abs(c) + 0.02);
+    dis.hzRel[i] = Math.abs((c - mc) / sc - (hMu[i] - mh) / sh) / 2;
+  }
+  return dis;
+}
 export function createStrategy() {
   const joint = createJointBook();
   const estimate = createForecast(joint);
   const execute = createExecution();
   const baseline = createBaselineSleeve();
   const chal = createChallengerState();
-  const hzEma = new Array(M).fill(0), hzEma72 = new Array(M).fill(0);
   const rawHolder = { hasEntered: false, curBook: new Array(M).fill(0) };
   const cNow = new Array(M).fill(0);
   const lp = new Array(M).fill(0);
@@ -318,7 +266,6 @@ export function createStrategy() {
   let reference = null;
   let rawHead = null;
   let book = {};
-
   return {
     onBar(hour) {
       for (let i = 0; i < M; i++) {
@@ -332,7 +279,6 @@ export function createStrategy() {
       snapshotPreDrift(chal, baseline.drift);
       const qpTrig = baseline.step(hour, cNow, lp, costs);
       updateChallengerState(chal, baseline.drift, hour, cNow, lp, barsBefore);
-
       if (qpTrig) {
         const { tUse, lateEntered } = stepChallengerQP(chal, baseline.drift, baseline.headVec, costs);
         reference = blendReference(chal, baseline.drift, baseline.headVec, chal.chalVec, OUTER_HEAD_W, costs, tUse, lateEntered, target);
@@ -341,10 +287,7 @@ export function createStrategy() {
       } else if (forecast && reference !== null) {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
-      const dis = { abs: [], rel: [], sgn: [], mn: [], hzSgn: [], hzRel: [], emaSgn: [], emaRel: [], emaAbs: [] };
-      { const hMu = [], zc = [], zh = []; let mc = 0, mh = 0; for (let i = 0; i < M; i++) { const d = baseline.drift; hMu[i] = d.driftDen[i] > 0 ? d.driftNum[i] / d.driftDen[i] : 0; mc += chal.chalVec[i] / M; mh += hMu[i] / M; } let vc = 0, vh = 0; for (let i = 0; i < M; i++) { vc += (chal.chalVec[i] - mc) ** 2 / M; vh += (hMu[i] - mh) ** 2 / M; } const sc = Math.sqrt(vc) || 1, sh = Math.sqrt(vh) || 1; for (let i = 0; i < M; i++) { zc[i] = (chal.chalVec[i] - mc) / sc; zh[i] = (hMu[i] - mh) / sh; } }
-      for (let i = 0; i < M; i++) { const h = baseline.headVec[i], c = chal.chalVec[i]; dis.abs[i] = Math.abs(h - c); dis.rel[i] = Math.abs(h - c) / (Math.abs(h) + Math.abs(c) + 0.02); dis.sgn[i] = h * c < 0 ? 1 : 0; dis.mn[i] = Math.min(Math.abs(h), Math.abs(c)); const d = baseline.drift, hMu = d.driftDen[i] > 0 ? d.driftNum[i] / d.driftDen[i] : 0; dis.hzSgn[i] = c * hMu < 0 ? 1 : 0; dis.emaSgn[i] = c * hzEma[i] < 0 ? 1 : 0; dis.emaRel[i] = Math.abs(c - hzEma[i]) / (Math.abs(c) + Math.abs(hzEma[i]) + 0.02); dis.emaAbs[i] = Math.abs(c - hzEma[i]); hzEma[i] += (c - hzEma[i]) / 168; hzEma72[i] += (c - hzEma72[i]) / 72; }
-      { const hMu = []; let mc = 0, mh = 0; for (let i = 0; i < M; i++) { const d = baseline.drift; hMu[i] = d.driftDen[i] > 0 ? d.driftNum[i] / d.driftDen[i] : 0; mc += chal.chalVec[i] / M; mh += hMu[i] / M; } let vc = 0, vh = 0; for (let i = 0; i < M; i++) { vc += (chal.chalVec[i] - mc) ** 2 / M; vh += (hMu[i] - mh) ** 2 / M; } const sc = Math.sqrt(vc) || 1, sh = Math.sqrt(vh) || 1; for (let i = 0; i < M; i++) dis.hzRel[i] = Math.abs((chal.chalVec[i] - mc) / sc - (hMu[i] - mh) / sh) / 2; }
+      const dis = disagreement(baseline, chal);
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book, dis);
       return final ? quantiseWeights(final) : { ...book };
     },
