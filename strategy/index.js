@@ -251,7 +251,7 @@ function disagreement(baseline, chal, hzEma) {
     dis.hzRel[i] = Math.abs((c - mc) / sc - (hMu[i] - mh) / sh) / 2;
     dis.sgn[i] = h * c < 0 ? 1 : 0;
     dis.emaAbs[i] = Math.abs(c - hzEma[i]);
-    hzEma[i] += (c - hzEma[i]) / 168;
+    hzEma[i] += (c - hzEma[i]) / 504;
   }
   return dis;
 }

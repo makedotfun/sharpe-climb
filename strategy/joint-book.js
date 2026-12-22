@@ -135,7 +135,7 @@ export function createJointBook() {
   // Extra shrink on switch (non-scheduled) decisions: challenger far from
   // its own EMA, horizon-relative gap large, or adverse trailing flow.
   const switchShrink = (i, hourOfDay, dis, next) => hourOfDay % 12 === 0 ? 0
-    : 0.04 * (dis.emaAbs[i] > 0.10 ? 1 : 0) + 0.04 * (dis.hzRel[i] > 0.4 ? 1 : 0)
+    : 0.04 * (dis.emaAbs[i] > 0.09 ? 1 : 0) + 0.04 * (dis.hzRel[i] > 0.4 ? 1 : 0)
       + 0.06 * Math.max(0, advOf(i, 109, next[i]) - 0.5);
 
   function target(costs, reference) {
