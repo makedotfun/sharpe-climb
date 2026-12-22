@@ -120,15 +120,11 @@ export function solveL1QPExact(mu, cov, kappa, wPrev, gamma, costMult, maxGross,
     hi *= 2.5;
     rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, wPrev, 600);
   }
-  let bestW = rHi.w;
   for (let k = 0; k < 28; k++) {
     const mid = 0.5 * (lo + hi);
     const rm = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, mid, wPrev, 600);
     if (rm.gross > maxGross) lo = mid;
-    else {
-      hi = mid;
-      bestW = rm.w;
-    }
+    else hi = mid;
   }
   return finish(solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, wPrev, 600).w, outBuf);
 }
