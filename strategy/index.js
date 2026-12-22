@@ -15,10 +15,10 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
+const ANCHOR_W = 0.65;
 const ANCHOR_MOM = 0.2;
 const PRIM_MOM = 0.06;
-const MOM_DAMP = 0.55;
+const MOM_DAMP = 0.8;
 const QP_CAP = 1.0;
 const ANCHOR_GAMMA = 12.2;
 const PRIM_GAMMA = 11.6;
@@ -28,8 +28,8 @@ const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
-const RAW_HEAD_W = 0.5;
+const OUTER_HEAD_W = 0.45;
+const RAW_HEAD_W = 0.7;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
