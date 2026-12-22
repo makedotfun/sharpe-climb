@@ -81,25 +81,8 @@ function forecast(vol) {
 }
 
 // Variances of the next scored hours and the expected simple returns, half the variance above the log drift.
-function outlook(vol, { drift, link }, stressed, hourOfDay, hold) {
-  const { beta, own, hi, hm } = vol;
-  // The book is re-read in twelve hours but the cost band keeps much of it for days, so its variance
-  // carries the coming half-day's 24-hour profile at half weight in logs, between the next decision's
-  // profile and the daily average the fitted levels are quoted at.
-  // The shape is a log-variance model, so the coming half-day's profile is averaged in logs
-  // (geometric mean); the arithmetic mean of exp() readings is biased up by the hours that spike.
-  let profile = 0;
-  for (let h = 1; h <= EVERY; h++) profile += Math.log(vol.shape[(hourOfDay + h) % 24]) / EVERY;
-  profile = Math.exp(profile);
-  // A regime lasts a day to two weeks and the book is held for days, so the variance ahead is a mixture
-  // over the regime switching during the hold, not the present regime extrapolated whole. With mean
-  // regime life tau, the share of the hold spent after a switch is 1 - (tau/hold)(1 - exp(-hold/tau)),
-  // which is the weight on the unconditional level (stress ruling about a quarter of the time); a short
-  // stressed hold keeps the present regime, a long calm hold mixes toward unconditional.
-  const now = stressed ? vol.stressed ** 2 : 1 + LASTING_LIFT * (vol.liftNow - 1);
-  const unconditional = 0.25 * vol.stressed ** 2 + 0.75;
-  const mixW = 1 - (168 / hold) * (1 - Math.exp(-hold / 168));
-  const scale = Math.sqrt(profile) * ((1 - mixW) * now + mixW * unconditional);
+function outlook(vol, { drift, link }, stressed) {
+  const { beta, own, hi, hm } = vol, scale = stressed ? vol.stressed ** 2 : 1 + LASTING_LIFT * (vol.liftNow - 1);
   const ahead = (now) => scale * (LONG_RUN + (1 - LONG_RUN) * now);
   const level = vol.market * ahead(hm), market = MARKET_VARIANCE * level;
   const idio = own.map((x, i) => OWN_VARIANCE * x * ahead(hi[i]) + FILL_NOISE * beta[i] ** 2 * level);
@@ -118,14 +101,14 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
-  let held = new Float64Array(M), elapsed = -1, stressed = 0, lastDecision = -1e9, pending = false;
+  let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
-  function target(costs, reference, hourOfDay) {
+  function target(costs, reference) {
     vol.fit();
+    const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
-    const view = outlook(vol, forecast(vol), stressed, hourOfDay, hold), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     return bestBook({
       mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
@@ -145,21 +128,10 @@ export function createJointBook() {
       if (vol.n < WARMUP - 1) return null;
       const now = vol.stress[vol.n - 1];
       elapsed++;
-      // An off-schedule stress decision waits until half the decision interval has passed since
-      // the last one: a regime reading that flips back within those hours never trades, and one
-      // that persists is acted on then, instead of the book chasing single-hour blips round-trip.
-      // The same minimum interval binds the scheduled decision, deferred rather than dropped:
-      // a scheduled re-read an hour after an off-schedule one mostly re-trades the same book.
-      if (hourOfDay % EVERY === 0 && elapsed !== 0 && elapsed - lastDecision < EVERY / 2) pending = true;
-      if (elapsed === 0 || ((hourOfDay % EVERY === 0 || pending || now !== stressed) && elapsed - lastDecision >= EVERY / 2)) {
-        pending = false;
+      if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
-        lastDecision = elapsed;
-        const next = target(costs, SYMBOLS.map((s) => book[s] || 0), hourOfDay);
-        // Snap the held book to the micro-weight grid it is quoted on: the delivered book is the
-        // quantised held book, so the cost band's anchor should be that book exactly, not an
-        // unrounded target the market never saw.
-        if (next.every(Number.isFinite)) held = next.map((x) => Math.round(x * 1e6) / 1e6);
+        const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
+        if (next.every(Number.isFinite)) held = next;
       }
       return held;
     },

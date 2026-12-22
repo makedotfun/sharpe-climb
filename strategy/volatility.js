@@ -110,10 +110,7 @@ function readRanges(s) {
       q[i] += w * m * u;
       b[i] += w * u * u;
     }
-    // shape is a log-variance model, so the profile reading is taken in logs too,
-    // capped symmetrically; the linear (x - 1) / 2 form overstates spikes and
-    // understates calm hours.
-    const off = 0.5 * log(max(0.25, min(x, 4))), c = cos(PI * hod[t] / 12), g = sin(PI * hod[t] / 12);
+    const off = 0.5 * (min(x, 4) - 1), c = cos(PI * hod[t] / 12), g = sin(PI * hod[t] / 12);
     sum[stress[t]] += x;
     count[stress[t]]++;
     cc += c * c;
