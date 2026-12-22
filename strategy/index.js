@@ -234,7 +234,7 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
 // Disagreement between the head book and the challenger book, plus the
 // horizon-relative gap between the challenger and the drift mean.
 function disagreement(baseline, chal) {
-  const dis = { abs: [], rel: [], hzRel: [] };
+  const dis = { abs: [], rel: [], hzRel: [], sgn: [] };
   const hMu = []; let mc = 0, mh = 0;
   for (let i = 0; i < M; i++) {
     const d = baseline.drift;
@@ -249,6 +249,7 @@ function disagreement(baseline, chal) {
     dis.abs[i] = Math.abs(h - c);
     dis.rel[i] = Math.abs(h - c) / (Math.abs(h) + Math.abs(c) + 0.02);
     dis.hzRel[i] = Math.abs((c - mc) / sc - (hMu[i] - mh) / sh) / 2;
+    dis.sgn[i] = h * c < 0 ? 1 : 0;
   }
   return dis;
 }
