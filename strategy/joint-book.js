@@ -132,6 +132,11 @@ export function createJointBook() {
   };
   const phBetaE = (i) => dead(oppZ(zOf(shrunkResid()[i], 72, 0), zOf(shrunkResid()[i], 264, 72)), 0.2, 0.1);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  // Extra shrink on switch (non-scheduled) decisions: challenger far from
+  // its own EMA, horizon-relative gap large, or adverse trailing flow.
+  const switchShrink = (i, hourOfDay, dis, next) => hourOfDay % 12 === 0 ? 0
+    : 0.04 * (dis.emaAbs[i] > 0.10 ? 1 : 0) + 0.04 * (dis.hzRel[i] > 0.4 ? 1 : 0)
+      + 0.06 * Math.max(0, advOf(i, 109, next[i]) - 0.5);
 
   function target(costs, reference) {
     vol.fit();
@@ -162,7 +167,7 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.55; for (let i = 0; i < M; i++) { const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(0.25, 0.25 - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(0.25, 0.25 - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + 0.05 * (hourOfDay >= 13 ? 1 : 0) + 0.04 * dis.sgn[i] * (hourOfDay % 12 !== 0 ? 1 : 0))); const dl = x - held[i]; if (useBand && Math.abs(dl) < 2.5 * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
+        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.55; for (let i = 0; i < M; i++) { const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(0.25, 0.25 - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(0.25, 0.25 - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + 0.05 * (hourOfDay >= 13 ? 1 : 0) + switchShrink(i, hourOfDay, dis, next))); const dl = x - held[i]; if (useBand && Math.abs(dl) < 2.5 * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
       }
       return held;
     },
