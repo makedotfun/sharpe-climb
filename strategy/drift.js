@@ -25,7 +25,7 @@ const SHADOW_CLIP = 3.0;
 const NU_COEF = 0.04;
 const S0_COEF = 0.048;
 const NU_CONF_POW = 0.8;
-const CONF_MAX = 2.4;
+const CONF_MAX = 1.2;
 
 /** Create causal state for return, covariance, stress, and persistence estimation. */
 export function createDriftState() {
@@ -209,13 +209,14 @@ export function driftAlpha(st, conf) {
     const spGate = Math.max(0, Math.min(1.8, 0.6 * (spT - 0.5)));
     if (spGate > 0) mu[IDX_JITO] += (SP_TILT * spGate * -(st.spPrev - st.emaSp)) / SP_HL;
   }
+  const ph = Math.max(0.3, Math.min(1, 1 + 2 * st.mktDepthDev)); for (let i = 0; i < M; i++) mu[i] *= ph;
   const mktSd = meanSlowSd(st);
   const denom = Math.max(1e-7, S0_COEF * mktSd);
   const nu = NU_COEF * mktSd * conf ** NU_CONF_POW;
   const out = st.buf.alpha;
   let mean = 0;
   for (let i = 0; i < M; i++) {
-    out[i] = mu[i] + nu * Math.tanh(mu[i] / denom);
+   const sdI = Math.sqrt(Math.max(st.varSlow[i], 1e-7)); out[i] = mu[i] + 0.65 * nu * (sdI / mktSd) * Math.tanh(mu[i] / (denom * sdI / mktSd));
     mean += out[i] / M;
   }
   for (let i = 0; i < M; i++) out[i] -= mean;
