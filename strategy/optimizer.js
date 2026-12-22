@@ -1,6 +1,6 @@
 // Portfolio optimizer and small dense linear solver.
 
-const ITERS = 30;
+const ITERS = 100;
 const EPS = 1e-18;
 
 function pivotRow(aug, col, n) {
