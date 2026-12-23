@@ -183,9 +183,9 @@ export function createJointBook() {
     - (book[SYMBOLS[j]] || 0)) > 0.1).length >= 4
     && Math.abs(held[i] - (book[SYMBOLS[i]] || 0)) > 0.1 ? 0.04 : 0;
   // Extra shrink when the target book contracts gross by more than
-  // 0.1 against the held book: a broad pullback is trusted less.
+  // 0.09 against the held book: a broad pullback is trusted less.
   const grossContractShrink = (next) => grossOf(held) - grossOf(next)
-    > 0.1 ? 0.04 : 0;
+    > 0.09 ? 0.04 : 0;
   // Extra shrink when challenger/EMA sign disagreements carry more
   // than 0.25 of target gross: the slow challenger trend disagrees
   // with the target book in the legs that matter most.
@@ -205,9 +205,11 @@ export function createJointBook() {
     + Math.max(0, b), 0) > 0.72 * grossOf(next) ? 0.03 : 0;
   // Extra shrink on a dominant-side leg whose sign disagrees with
   // the challenger book: the leg carrying the book's lean is the
-  // one the challenger disputes.
+  // one the challenger disputes. The charge grows with the leg's
+  // own size, so a large disputed leg pays more than a small one.
   const dominantSignShrink = (dis, next, i) => next[i]
-    * imbalance(next) > 0 ? 0.03 * dis.sgn[i] : 0;
+    * imbalance(next) > 0
+    ? dis.sgn[i] * (0.035 + 0.1 * Math.abs(next[i])) : 0;
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
