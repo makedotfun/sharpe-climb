@@ -130,17 +130,13 @@ function applyStressScale(base, scale, mktDepMult) {
 /** Regularized stress-adjusted covariance matrix for primary portfolio optimization. */
 export function stressCovariance(st) {
   const base = fillShrunkCov(st.cov, 1e-7, 1 - DIAG_SHRINK, st.buf.outCov);
-  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * st.mktDepthDev);
+  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * Math.min(0, st.mktDepthDev));
   const scale = st.buf.scale;
   for (let i = 0; i < M; i++) {
-    // Closing returns and bar ranges are two readings of the same variance ratio; averaging them in logs
-    // replaces the larger of the two, which is biased up by whichever reading happened to spike. Depth is
-    // a regime reading too, and it cuts both ways: pools deeper than their recent average are the calm
-    // regime, not merely the absence of stress, so the depth term is not floored at one either.
     const vr = Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7));
     const gr = Math.max(1, st.gkFast[i] / Math.max(st.gkSlow[i], 1e-8));
-    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * st.symDepthDev[i]);
-    scale[i] = (vr * gr) ** 0.25 * fDep;
+    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * Math.min(0, st.symDepthDev[i]));
+    scale[i] = Math.sqrt(Math.max(vr, gr)) * fDep;
   }
   applyStressScale(base, scale, mktDepMult);
   const bs = fillBetas(st);
@@ -157,11 +153,11 @@ export function stressCovariance(st) {
 /** Stress-adjusted covariance matrix for secondary sleeve optimization. */
 export function baseStressCovariance(st, symDepthDev, mktDepthDev) {
   const base = fillShrunkCov(st.cov, 1e-7, 1, st.outCov);
-  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * mktDepthDev);
+  const mktDepMult = Math.exp(-MKT_DEPTH_BETA * Math.min(0, mktDepthDev));
   const scale = st.scale;
   for (let i = 0; i < M; i++) {
     const fVol = Math.sqrt(Math.max(1, st.varFast[i] / Math.max(st.varSlow[i], 1e-7)));
-    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * symDepthDev[i]);
+    const fDep = Math.exp(-0.5 * SYM_DEPTH_BETA * Math.min(0, symDepthDev[i]));
     scale[i] = fVol * fDep;
   }
   applyStressScale(base, scale, mktDepMult);

@@ -1,5 +1,6 @@
 // Portfolio optimizer and small dense linear solver.
 
+const ITERS = 30;
 const EPS = 1e-18;
 
 function pivotRow(aug, col, n) {
@@ -48,12 +49,49 @@ export function solveLinear(mat, rhs, augBuf, outBuf) {
   return x;
 }
 
+function projectGross(w, maxGross) {
+  let gross = 0;
+  for (let i = 0; i < w.length; i++) gross += Math.abs(w[i]);
+  if (gross > maxGross && gross > 0) {
+    const s = maxGross / gross;
+    for (let i = 0; i < w.length; i++) w[i] *= s;
+  }
+}
+
 function coordRhs(w, i, mu, cov, wPrev, gamma, l2) {
   let b = mu[i] + l2 * gamma * cov[i][i] * wPrev[i];
   for (let j = 0; j < w.length; j++) {
     if (j !== i) b -= gamma * cov[i][j] * (w[j] + l2 * (w[j] - wPrev[j]));
   }
   return b;
+}
+
+function coordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2) {
+  const a = (1 + l2) * gamma * cov[i][i];
+  if (a <= 1e-12) return;
+  const b = coordRhs(w, i, mu, cov, wPrev, gamma, l2);
+  const c = costMult * kappa[i];
+  const w0 = wPrev[i];
+  const grad = a * w0 - b;
+  let wi = w0;
+  if (grad > c) wi = (b + c) / a;
+  else if (grad < -c) wi = (b - c) / a;
+  w[i] = Math.max(-maxGross, Math.min(maxGross, wi));
+}
+
+/** Solve cost-aware portfolio optimization with transition damping and leverage cap. */
+export function solveL1QP(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter = 0, l2Exit = l2Enter, outBuf) {
+  const n = mu.length;
+  const w = outBuf ?? new Array(n);
+  for (let i = 0; i < n; i++) w[i] = wPrev[i];
+  for (let iter = 0; iter < ITERS; iter++) {
+    for (let i = 0; i < n; i++) {
+      const l2 = Math.abs(w[i]) < Math.abs(wPrev[i]) ? l2Exit : l2Enter;
+      coordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2);
+    }
+    projectGross(w, maxGross);
+  }
+  return w;
 }
 
 function exactCoordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2, lam) {
@@ -79,57 +117,37 @@ function exactCoordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, 
 function solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, lam, init, iters) {
   const n = mu.length;
   const w = init.slice();
-  // Sweep until the book stops moving: a fixed sweep count leaves solver noise of the same order as
-  // the cost band in the weights, which the market then charges for as if it were signal. The tolerance
-  // is far below the micro-weight grid the book is quoted on, so what remains is the QP's own answer.
   for (let iter = 0; iter < iters; iter++) {
-    let moved = 0;
     for (let i = 0; i < n; i++) {
-      const before = w[i];
       const l2 = Math.abs(w[i]) < Math.abs(wPrev[i]) ? l2Exit : l2Enter;
       exactCoordStep(w, i, mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2, lam);
-      moved = Math.max(moved, Math.abs(w[i] - before));
     }
-    if (moved < 1e-13) break;
   }
   let gross = 0;
   for (let i = 0; i < n; i++) gross += Math.abs(w[i]);
   return { w, gross };
 }
 
-function finish(w, outBuf) {
-  if (!outBuf) return w;
-  for (let i = 0; i < w.length; i++) outBuf[i] = w[i];
-  return outBuf;
-}
-
-/** Solve the L1-cost + asymmetric L2-damped QP under ||w||_1 <= maxGross, pricing the gross limit by its
- * shadow price. Proportional rescaling after coordinate steps would distort the relative weights those
- * steps chose and break the cost band's optimality, so both sleeves use this exact form. */
-// Every gross-price solve starts from the held book, not from wherever the bisection last landed:
-// with asymmetric damping the coordinate descent is path-dependent, and the answer should not depend
-// on the order the dual prices happened to be probed in. The price bisection runs long enough that
-// its remaining interval is negligible next to the cost band.
-export function solveL1QPExact(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter = 0, l2Exit = l2Enter, outBuf) {
-  const r0 = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, 0, wPrev, 600);
-  if (r0.gross <= maxGross + 1e-7) return finish(r0.w, outBuf);
+/** Solve exact Lagrangian dual L1-cost + asymmetric L2-damped QP under ||w||_1 <= maxGross. */
+export function solveL1QPExact(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter = 0, l2Exit = l2Enter) {
+  const r0 = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, 0, wPrev, 20);
+  if (r0.gross <= maxGross + 1e-7) return r0.w;
   let lo = 0;
   let hi = 0.002;
-  let rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, wPrev, 600);
+  let rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, r0.w, 12);
   for (let k = 0; k < 10 && rHi.gross > maxGross; k++) {
     hi *= 2.5;
-    rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, wPrev, 600);
+    rHi = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, rHi.w, 10);
   }
-  for (let k = 0; k < 28; k++) {
+  let bestW = rHi.w;
+  for (let k = 0; k < 10; k++) {
     const mid = 0.5 * (lo + hi);
-    const rm = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, mid, wPrev, 600);
+    const rm = solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, mid, bestW, 10);
     if (rm.gross > maxGross) lo = mid;
-    else hi = mid;
+    else {
+      hi = mid;
+      bestW = rm.w;
+    }
   }
-  return finish(solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, wPrev, 600).w, outBuf);
-}
-
-/** The primary and anchor sleeves' entry point: the exact solver above. */
-export function solveL1QP(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter = 0, l2Exit = l2Enter, outBuf) {
-  return solveL1QPExact(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, outBuf);
+  return solveDualAtLam(mu, cov, kappa, wPrev, gamma, costMult, maxGross, l2Enter, l2Exit, hi, bestW, 15).w;
 }
