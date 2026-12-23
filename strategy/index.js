@@ -252,7 +252,7 @@ function disagreement(baseline, chal, hzEma, hzEmaFast) {
     dis.sgn[i] = h * c < 0 ? 1 : 0;
     dis.emaAbs[i] = Math.abs(c - hzEma[i]);
     dis.emaSgn[i] = c * hzEmaFast[i] < 0 ? 1 : 0;
-    hzEma[i] += (c - hzEma[i]) / 504; hzEmaFast[i] += (c - hzEmaFast[i]) / 168;
+    hzEma[i] += (c - hzEma[i]) / 504; hzEmaFast[i] += (c - hzEmaFast[i]) / 120;
   }
   return dis;
 }
