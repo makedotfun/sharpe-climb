@@ -5,7 +5,7 @@ import { SYMBOLS } from './universe.js';
 const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
-const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
+const DRIFT_DECAY = Math.exp(-Math.LN2 / 160);
 const ALPHA_CORR = 1 - Math.exp(-Math.LN2 / 240);
 const BETA_ALPHA = 1 - Math.exp(-Math.LN2 / 168);
 const BETA_PRIOR = 48 * BETA_ALPHA;

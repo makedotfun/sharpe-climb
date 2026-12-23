@@ -3,7 +3,7 @@ import { clipReturns, fillDemeanedRatio, makeMat, stepCovRow, stepVolPair } from
 import { SYMBOLS } from './universe.js';
 
 const M = SYMBOLS.length;
-const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
+const DRIFT_DECAY = Math.exp(-Math.LN2 / 160);
 const NU = 2.0;
 const DEPTH_BETA = 1.5;
 const CLIP_SIGMA = 3.0;
