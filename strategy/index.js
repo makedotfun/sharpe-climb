@@ -25,11 +25,11 @@ const PRIM_GAMMA = 11.6;
 const COST_MULT = 0.11;
 const INIT_COST_MULT = 0.018;
 const INIT_L2 = 2.4;
-const DAILY_L2 = 1.8;
+const DAILY_L2 = 3.0;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
-const RAW_HEAD_W = 0.5;
+const RAW_HEAD_W = 0.7;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
