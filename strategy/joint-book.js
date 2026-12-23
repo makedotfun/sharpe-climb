@@ -218,17 +218,21 @@ export function createJointBook() {
     ? 0.035 * dis.sgn[i] : 0;
   // Extra shrink growing with how far a leg sits from the
   // reference book beyond 0.105: the further the target leg
-  // strays from the reference opinion, the less of it is trusted.
-  const bookDistanceShrink = (next, book, i) => 0.11
+  // strays from the reference opinion, the less of it is
+  // trusted, and more so when the target book's gross is at
+  // least 0.5, where a stray leg carries more of the book.
+  const bookDistanceShrink = (next, book, i) => (grossOf(next) >= 0.5
+    ? 0.14 : 0.11)
     * Math.max(0, Math.abs(next[i] - (book[SYMBOLS[i]] || 0)) - 0.105);
   // Extra shrink on a brand-new dominant-side leg of middling
   // size opened while the target book's gross is low: a fresh
   // leg carrying the book's lean, with nothing held behind it,
-  // is trusted less until it has survived a decision or two.
+  // is trusted less until it has survived a decision or two,
+  // and the quieter the book around it, the less it is trusted.
   const newLegShrink = (next, i) => Math.abs(held[i]) <= 0.005
-    && Math.abs(next[i]) > 0.05 && Math.abs(next[i]) <= 0.1
+    && Math.abs(next[i]) > 0.05 && Math.abs(next[i]) <= 0.09
     && grossOf(next) < 0.45 && next[i] * imbalance(next) > 0
-    ? 0.06 : 0;
+    ? 0.06 + 0.2 * (0.45 - grossOf(next)) : 0;
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
