@@ -233,8 +233,8 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
 }
 // Disagreement between the head book and the challenger book, plus the
 // horizon-relative gap between the challenger and the drift mean.
-function disagreement(baseline, chal, hzEma) {
-  const dis = { abs: [], rel: [], hzRel: [], sgn: [], emaAbs: [] };
+function disagreement(baseline, chal, hzEma, hzEmaFast) {
+  const dis = { abs: [], rel: [], hzRel: [], sgn: [], emaAbs: [], emaSgn: [] };
   const hMu = []; let mc = 0, mh = 0;
   for (let i = 0; i < M; i++) {
     const d = baseline.drift;
@@ -251,7 +251,8 @@ function disagreement(baseline, chal, hzEma) {
     dis.hzRel[i] = Math.abs((c - mc) / sc - (hMu[i] - mh) / sh) / 2;
     dis.sgn[i] = h * c < 0 ? 1 : 0;
     dis.emaAbs[i] = Math.abs(c - hzEma[i]);
-    hzEma[i] += (c - hzEma[i]) / 504;
+    dis.emaSgn[i] = c * hzEmaFast[i] < 0 ? 1 : 0;
+    hzEma[i] += (c - hzEma[i]) / 504; hzEmaFast[i] += (c - hzEmaFast[i]) / 168;
   }
   return dis;
 }
@@ -261,7 +262,7 @@ export function createStrategy() {
   const execute = createExecution();
   const baseline = createBaselineSleeve();
   const chal = createChallengerState();
-  const hzEma = new Array(M).fill(0);
+  const hzEma = new Array(M).fill(0), hzEmaFast = new Array(M).fill(0);
   const rawHolder = { hasEntered: false, curBook: new Array(M).fill(0) };
   const cNow = new Array(M).fill(0);
   const lp = new Array(M).fill(0);
@@ -291,7 +292,7 @@ export function createStrategy() {
       } else if (forecast && reference !== null) {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
-      const dis = disagreement(baseline, chal, hzEma);
+      const dis = disagreement(baseline, chal, hzEma, hzEmaFast);
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book, dis);
       return final ? quantiseWeights(final) : { ...book };
     },

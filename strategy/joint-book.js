@@ -185,7 +185,12 @@ export function createJointBook() {
   // Extra shrink when the target book contracts gross by more than
   // 0.1 against the held book: a broad pullback is trusted less.
   const grossContractShrink = (next) => grossOf(held) - grossOf(next)
-    > 0.1 ? 0.03 : 0;
+    > 0.1 ? 0.04 : 0;
+  // Extra shrink when challenger/EMA sign disagreements carry more
+  // than 0.25 of target gross: the slow challenger trend disagrees
+  // with the target book in the legs that matter most.
+  const emaSignWeightedShrink = (dis, next) => dis.emaSgn.reduce(
+    (a, b, j) => a + b * Math.abs(next[j]), 0) > 0.25 ? 0.04 : 0;
   // Extra shrink when the challenger/head sign disagreements carry
   // more than 0.2 of target gross: disagreement concentrated in the
   // legs that matter most.
@@ -229,7 +234,7 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = hourOfDay >= 13 ? grossOf(next) > 0.5 : grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.555; for (let i = 0; i < M; i++) { const cap = capOf(hourOfDay); const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(cap, cap - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(cap, cap - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + dayShrink(hourOfDay) + imbalanceShrink(next) + bookCosineShrink(next, book) + signCountShrink(next) + growCountShrink(next) + bookDisagreeShrink(next, book) + heldBookDriftShrink(book, i) + signWeightedShrink(dis, next) + grossContractShrink(next) + dominantSideRelief(next, book, i) + switchShrink(i, hourOfDay, dis, next))); const dl = x - held[i]; if (useBand && Math.abs(dl) < deadbandWidth(i, next) * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
+        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = hourOfDay >= 13 ? grossOf(next) > 0.5 : grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.555; for (let i = 0; i < M; i++) { const cap = capOf(hourOfDay); const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(cap, cap - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(cap, cap - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + dayShrink(hourOfDay) + imbalanceShrink(next) + bookCosineShrink(next, book) + signCountShrink(next) + growCountShrink(next) + bookDisagreeShrink(next, book) + heldBookDriftShrink(book, i) + signWeightedShrink(dis, next) + grossContractShrink(next) + emaSignWeightedShrink(dis, next) + dominantSideRelief(next, book, i) + switchShrink(i, hourOfDay, dis, next))); const dl = x - held[i]; if (useBand && Math.abs(dl) < deadbandWidth(i, next) * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
       }
       return held;
     },
