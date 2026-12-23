@@ -114,7 +114,7 @@ export function createExecution() {
     const trade = new Array(8);
     for (let i = 0; i < 8; i++) {
       const delta = target[i] - prev[i];
-      if (!isInit && Math.abs(delta) < BAND * costs[i]) trade[i] = prev[i];
+      if (!isInit && Math.abs(delta) < BAND * costs[i] * (costs[i] / 0.0018) ** 0.25) trade[i] = prev[i];
       else trade[i] = prev[i] + step * delta;
     }
     const scale = 1 / Math.max(1, gross(trade));
