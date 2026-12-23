@@ -1,7 +1,8 @@
 // The final book out of two opinions about the coming days: the reference book of the other sleeves, read as the expected
 // returns for which it would be the right book under this risk model, and the forecast read off the whole prefix (drifts
 // with their phases, JITOSOL's way back to SOL). Both go into one mean-variance problem, so costs, the gross limit and the
-// hedge are settled once, on the result.
+// hedge are settled once, on the result. A third, smaller opinion joins the forecast only while its own shadow book is
+// earning: symbols that have drifted far from their slow fair value over the last days are expected to come partway back.
 import { driftAhead } from './drift-phases.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
@@ -12,13 +13,20 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 34; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const HOLD = 44; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
 const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const REV_HL = 72; // half-life in hours of the fair-value average of log prices
+const REV_SCALE = 1 / 288; // expected hourly log return per unit of log deviation from fair value, before the gate
+const REV_CAP = 0.06; // log deviation beyond this earns no more expected return
+const REV_SHADOW_DECAY = 0.994; // hourly decay of the fair-value shadow book's earnings and their square
+const REV_STRESS = 0.2; // what is left of the fair-value opinion while the market is stressed
+const REV_MIN_HOURS = 96; // shadow hours before the fair-value opinion may enter at all
+const REV_ALPHA = 1 - 2 ** (-1 / REV_HL);
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -39,6 +47,7 @@ function leg(g, v, k, held, price) {
 
 const exposure = (w, beta) => w.reduce((sum, x, i) => sum + x * beta[i], 0);
 const grossOf = (w) => w.reduce((sum, x) => sum + abs(x), 0);
+const clip = (x, lo, hi) => min(hi, max(lo, x));
 
 // All legs against one charge per unit of market exposure; the right charge is the exposure's own marginal variance.
 // JITOSOL and SOL also carry each other's shared shocks (cross) and are settled against each other.
@@ -98,9 +107,61 @@ function impliedReturns(book, { beta, market, idio, shared }) {
   return mu;
 }
 
+// Fair value per symbol: a slow average of log prices. The opinion is the deviation from it, demeaned over the six
+// symbols other than JITOSOL and SOL (the pair already prices their way back to each other), so a market-wide move
+// against the average is not read as six mispricings. Whether the opinion enters at all is decided by a shadow book
+// that holds the gross-one tilt against the deviation and is scored on the hours after each tilt is formed.
+function createFairValue() {
+  return {
+    ema: null, dev: new Float64Array(M), tilt: new Float64Array(M),
+    shadowPnl: 0, shadowVar: 0, shadowN: 0, seen: false,
+  };
+}
+
+// One closed hour, in causal order: the tilt formed at the previous close earns this hour's returns r first; only then
+// is the deviation read off this close against the average through the previous close, the next tilt formed from it,
+// and the average moved toward this close. Nothing here uses an hour that has not closed.
+function observeFairValue(fv, logClose, r) {
+  if (!fv.ema) fv.ema = Float64Array.from(logClose);
+  if (fv.seen) {
+    let sr = 0;
+    for (let i = 0; i < M; i++) sr += fv.tilt[i] * r[i];
+    fv.shadowPnl = REV_SHADOW_DECAY * fv.shadowPnl + sr;
+    fv.shadowVar = REV_SHADOW_DECAY * fv.shadowVar + sr * sr;
+    fv.shadowN++;
+  }
+  let mean = 0, count = 0;
+  for (let i = 0; i < M; i++) {
+    if (i === JITOSOL || i === SOL) continue;
+    fv.dev[i] = logClose[i] - fv.ema[i];
+    mean += fv.dev[i];
+    count++;
+  }
+  mean /= count;
+  let gross = 0;
+  for (let i = 0; i < M; i++) {
+    if (i === JITOSOL || i === SOL) { fv.dev[i] = 0; continue; }
+    fv.dev[i] -= mean;
+    gross += abs(fv.dev[i]);
+  }
+  for (let i = 0; i < M; i++) fv.tilt[i] = gross > 0 ? -fv.dev[i] / gross : 0;
+  for (let i = 0; i < M; i++) fv.ema[i] += REV_ALPHA * (logClose[i] - fv.ema[i]);
+  fv.seen = true;
+}
+
+// The fair-value opinion as expected hourly log returns, from the latest closed hour's deviation. The gate is the
+// shadow book's decayed t-statistic: shut below 0.75, fully open at 2.25, and shut for the first REV_MIN_HOURS
+// shadow hours whatever the statistic says. In stress only REV_STRESS of it is left, as with the pair's drift.
+function fairValueMu(fv, stressed) {
+  const t = fv.shadowPnl / sqrt(fv.shadowVar + 1e-12);
+  const gate = fv.shadowN < REV_MIN_HOURS ? 0 : clip((t - 0.75) / 1.5, 0, 1);
+  const scale = gate * REV_SCALE * (stressed ? REV_STRESS : 1);
+  return Array.from(fv.dev, (d) => scale * clip(-d, -REV_CAP, REV_CAP));
+}
+
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
-  const vol = createVolatility(), variance = new Float64Array(M);
+  const vol = createVolatility(), variance = new Float64Array(M), fv = createFairValue();
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
   function target(costs, reference) {
@@ -109,8 +170,9 @@ export function createJointBook() {
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    const revMu = fairValueMu(fv, stressed);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + REFERENCE * implied[i] + revMu[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
@@ -118,6 +180,7 @@ export function createJointBook() {
   return {
     // seen: hour of the day, log returns r, whether the bars are whole, and the common switch of the pools' depth
     observe(hour, logClose, { r, ok, edge, hour: hourOfDay }) {
+      observeFairValue(fv, logClose, r);
       for (let i = 0; i < M; i++) {
         const { o, h, l } = hour.bars[SYMBOLS[i]];
         variance[i] = barVariance(Math.log(o), Math.log(h), Math.log(l), logClose[i], logClose[i] - r[i]);
