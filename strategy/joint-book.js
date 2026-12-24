@@ -190,9 +190,7 @@ export function createJointBook() {
   // legs that matter most.
   const signWeightedShrink = (dis, next) => dis.sgn.reduce((a, b, j) => a
     + b * Math.abs(next[j]), 0) > 0.2 ? 0.05 : 0;
-  // Narrower execution deadband for dominant-side non-fee legs when
-  // the target book is strongly one-sided; fee legs keep the
-  // standard width.
+  // Narrower deadband for dominant-side non-fee legs when one-sided.
   // Extra shrink when long legs carry more than 72% of target
   // gross: a one-sided long book is trusted less.
   const longShareShrink = (next) => next.reduce((a, b) => a
@@ -240,21 +238,22 @@ export function createJointBook() {
   const topLegDisagreeShrink = (dis, next, i) => Math.abs(next[i])
     >= Math.max(...Array.from(next, (v) => Math.abs(v)))
     && next[i] * imbalance(next) < 0 ? 0.05 * dis.sgn[i] : 0;
-  const smallFlipShrink = (next, i) => next[i] * held[i] < 0
+  const smallFlipShrink = (next, i) => (next[i] * held[i] < 0
     && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.05
-    && next[i] * imbalance(next) !== 0 ? 0.03 : 0;
+    && next[i] * imbalance(next) !== 0 ? 0.03 : 0)
+    + (next[i] * held[i] < 0 && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.06 && next[i] * imbalance(next) < 0 ? 0.02 : 0);
   // Extra shrink on the second-largest disputed leg; if its EMA
-  // disputes it too, charge grows with gross and top-two share,
-  // and more when it nearly ties the largest leg.
+  // disputes it too, charge grows with gross, top-two and
+  // largest-leg share, and more when it nearly ties the largest.
   const secondLegDisagreeShrink = (dis, next, i) => {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
     return Math.abs(next[i]) >= sizes[1] && Math.abs(next[i]) < sizes[0]
-      ? dis.sgn[i] * (0.03 * (1 + dis.emaSgn[i]) + dis.emaSgn[i] * (0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.32 * Math.abs(next[i]) / Math.max(sizes[0] + sizes[1], 1e-9) + (sizes[1] > 0.8 * sizes[0] ? 0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) : 0))) : 0;
+      ? dis.sgn[i] * (0.03 * (1 + dis.emaSgn[i]) + dis.emaSgn[i] * (0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.32 * Math.abs(next[i]) / Math.max(sizes[0] + sizes[1], 1e-9) + 0.24 * Math.abs(next[i]) / Math.max(sizes[0], 1e-9) + (sizes[1] > 0.8 * sizes[0] ? 0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) : 0))) : 0;
   };
-  // Third-largest leg disputed by challenger and EMA pays by share.
+  // Third-largest leg disputed by challenger and EMA pays by gross share and turnover share.
   const thirdLegDisagreeShrink = (dis, next, i) => {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
-    return Math.abs(next[i]) >= sizes[2] && Math.abs(next[i]) < sizes[1] && dis.emaSgn[i] === 1 ? 0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0;
+    return Math.abs(next[i]) >= sizes[2] && Math.abs(next[i]) < sizes[1] && dis.emaSgn[i] === 1 ? (0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.96 * Math.abs(next[i] - held[i]) / Math.max(next.reduce((a, b, j) => a + Math.abs(b - held[j]), 0), 1e-9)) * dis.sgn[i] : 0;
   };
   const disagreementCountShrink = (dis, next, i) => dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0;
   const deadbandWidth = (i, next) => {
