@@ -1,6 +1,5 @@
 // The final book out of two opinions: the reference book of the other sleeves, read as the expected returns for which
-// it would be right under this risk model, and the forecast off the whole prefix (drifts with phases, JITOSOL back to
-// SOL). Both go into one mean-variance problem, so costs, the gross limit and the hedge are settled once, on the result.
+// it would be right, and the forecast off the whole prefix. Both go into one mean-variance problem, settled once.
 import { driftAhead } from './drift-phases.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
@@ -20,8 +19,7 @@ const STRESS_AVERSION = 1.3;
 const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
-// Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
-// gone by the close: this share of an hour's variance cannot be hedged with another symbol.
+// Trades fill at opens; this share of an hour's variance is each symbol's own, unhedgeable.
 const FILL_NOISE = 11 / 72;
 const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model's market level
 const OWN_VARIANCE = 1.38 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
@@ -40,8 +38,7 @@ const exposure = (w, beta) => w.reduce((sum, x, i) => sum + x * beta[i], 0);
 const grossOf = (w) => w.reduce((sum, x) => sum + abs(x), 0);
 const inBand = (x, lo, hi) => x >= lo && x < hi ? 1 : 0;
 
-// All legs against one charge per unit of market exposure; the right charge is the exposure's own marginal variance.
-// JITOSOL and SOL also carry each other's shared shocks (cross) and are settled against each other.
+// All legs against one exposure charge; JITOSOL and SOL also settle their shared shocks.
 function bookAt(price, { mu, v, k, held, beta, factor, cross }) {
   const w = new Float64Array(M);
   let low = -2 * factor, high = 2 * factor;
@@ -239,8 +236,8 @@ export function createJointBook() {
     for (let j = 0; j < M; j++) v += (d[j] - m) ** 2 / M;
     const sd = Math.sqrt(v) || 1, out = Array.from(d, (x) => (x - m) / sd);
     muCache = { drift: lastDrift, out }; return out; };
-  // Extra shrink on disputed legs: high-beta, lean crowd, high trend,
-  // strong drift, SOL trailing, RAY/WIF far under the largest fee leg.
+  // Extra shrink on disputed legs: high-beta, lean crowd, high trend, strong
+  // drift, SOL trailing, small legs far under the fee legs they trail.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
     + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
       * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0)
@@ -256,6 +253,8 @@ export function createJointBook() {
     + ((i === 4 && Math.abs(next[4]) < 0.4 * Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])))
       || (i === 7 && Math.abs(next[7]) < 0.35 * Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])))
       ? 5.12 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
+  // Small disputed legs far under the fee legs they trail.
+  const smallLegShrink = (dis, next, i) => ((i === 3 && Math.abs(next[3]) < 0.65 * Math.min(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6]))) || (i === 7 && Math.abs(next[7]) < 0.3 * Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6]))) || (i === 1 && Math.abs(next[1]) < 0.35 * ((Math.abs(next[0]) + Math.abs(next[2]) + Math.abs(next[6])) - Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])) - Math.min(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])))) ? 5.12 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
@@ -292,7 +291,7 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = hourOfDay >= 13 ? grossOf(next) > 0.5 : grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.555; for (let i = 0; i < M; i++) { const cap = capOf(hourOfDay); const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(cap, cap - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(cap, cap - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + dayShrink(hourOfDay) + imbalanceShrink(next) + bookCosineShrink(next, book) + signCountShrink(next) + growCountShrink(next) + bookDisagreeShrink(next, book) + heldBookDriftShrink(book, i) + signWeightedShrink(dis, next) + grossContractShrink(next) + emaSignWeightedShrink(dis, next) + longShareShrink(next) + dominantSignShrink(dis, next, i) + dominantBookDisagreeShrink(dis, next, book, i) + bookDistanceShrink(next, book, i) + newLegShrink(next, i) + flipDominantShrink(next, i) + smallFlipShrink(next, i) + topLegDisagreeShrink(dis, next, i) + secondLegDisagreeShrink(dis, next, i) + thirdLegDisagreeShrink(dis, next, i) + disagreementCountShrink(dis, next, i) + dominantSideRelief(next, book, i) + switchShrink(i, hourOfDay, dis, next))); const dl = x - held[i]; if (useBand && Math.abs(dl) < deadbandWidth(i, next) * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
+        if (next.every(Number.isFinite)) { const nh = new Float64Array(M); const useBand = hourOfDay >= 13 ? grossOf(next) > 0.5 : grossOf(SYMBOLS.map((s) => book[s] || 0)) > 0.555; for (let i = 0; i < M; i++) { const cap = capOf(hourOfDay); const lim = (i === 0 || i === 2 || i === 6) ? 1 : Math.min(Math.max(0.15, Math.min(cap, cap - 0.17 * Math.max(0, advOf(i, 109, next[i]) - 0.5))), Math.max(0.16, Math.min(cap, cap - 0.18 * Math.max(0, jsOf(i, 90) - 0.1)))); let x = Math.max(-lim, Math.min(lim, next[i])); if (!(i === 0 || i === 2 || i === 6)) x *= (1 - Math.min(0.55, ((0.70 * Math.max(0, dis.rel[i] - 0.2)) + (phBetaE(i)) + 1.0 * (0.70 * Math.max(0, dis.rel[i] - 0.2)) * (phBetaE(i))) + (0.48 * Math.max(0, dis.abs[i] - 0.05)) * (1 + 2.0 * Math.max(0, dis.hzRel[i] - 0.2)) + 0.12 * (next[i] * held[i] < 0 ? 1 : 0) + 0.08 * (Math.abs(next[i]) < 0.55 * Math.abs(held[i]) ? 1 : 0) + 0.035 * inBand(next[i], 0.55 * held[i], held[i] - 0.025) + 0.04 * inBand(next[i], 0.25 * held[i], 0.55 * held[i]) + dayShrink(hourOfDay) + imbalanceShrink(next) + bookCosineShrink(next, book) + signCountShrink(next) + growCountShrink(next) + bookDisagreeShrink(next, book) + heldBookDriftShrink(book, i) + signWeightedShrink(dis, next) + grossContractShrink(next) + emaSignWeightedShrink(dis, next) + longShareShrink(next) + dominantSignShrink(dis, next, i) + dominantBookDisagreeShrink(dis, next, book, i) + bookDistanceShrink(next, book, i) + newLegShrink(next, i) + flipDominantShrink(next, i) + smallFlipShrink(next, i) + topLegDisagreeShrink(dis, next, i) + secondLegDisagreeShrink(dis, next, i) + thirdLegDisagreeShrink(dis, next, i) + disagreementCountShrink(dis, next, i) + smallLegShrink(dis, next, i) + dominantSideRelief(next, book, i) + switchShrink(i, hourOfDay, dis, next))); const dl = x - held[i]; if (useBand && Math.abs(dl) < deadbandWidth(i, next) * costs[i]) x = held[i]; nh[i] = x; } held = nh; }
       }
       return held;
     },
