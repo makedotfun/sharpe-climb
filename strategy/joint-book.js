@@ -1,7 +1,6 @@
-// The final book out of two opinions about the coming days: the reference book of the other sleeves, read as the expected
-// returns for which it would be the right book under this risk model, and the forecast read off the whole prefix (drifts
-// with their phases, JITOSOL's way back to SOL). Both go into one mean-variance problem, so costs, the gross limit and the
-// hedge are settled once, on the result.
+// The final book out of two opinions: the reference book of the other sleeves, read as the expected returns for which
+// it would be right under this risk model, and the forecast off the whole prefix (drifts with phases, JITOSOL back to
+// SOL). Both go into one mean-variance problem, so costs, the gross limit and the hedge are settled once, on the result.
 import { driftAhead } from './drift-phases.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
@@ -132,8 +131,7 @@ export function createJointBook() {
   };
   const phBetaE = (i) => dead(oppZ(zOf(shrunkResid()[i], 72, 0), zOf(shrunkResid()[i], 264, 72)), 0.2, 0.1);
   let held = new Float64Array(M), elapsed = -1, stressed = 0, lastDrift = null;
-  // Extra shrink on switch (non-scheduled) decisions: challenger far from
-  // its own EMA, horizon-relative gap large, or adverse trailing flow.
+  // Extra shrink on switch decisions: challenger far from EMA, horizon gap, adverse flow.
   const switchShrink = (i, hourOfDay, dis, next) => hourOfDay % 12 === 0 ? 0
     : 0.04 * (dis.emaAbs[i] > 0.09 ? 1 : 0) + 0.04 * (dis.hzRel[i] > 0.4 ? 1 : 0)
       + 0.06 * Math.max(0, advOf(i, 109, next[i]) - 0.5);
@@ -155,8 +153,7 @@ export function createJointBook() {
   };
   const bookCosineShrink = (next, book) => bookCosine(next, book) < 0.5
     ? 0.06 : 0;
-  // Relief for dominant-side legs when the book points away
-  // from the reference: give back part of the cosine shrink.
+  // Relief for dominant-side legs pointing away from the reference.
   const dominantSideRelief = (next, book, i) => bookCosine(next, book) < 0.5
     && next[i] * imbalance(next) > 0 ? -0.06 : 0;
   // Extra shrink when the target book's leg signs are lopsided.
@@ -242,8 +239,8 @@ export function createJointBook() {
     for (let j = 0; j < M; j++) v += (d[j] - m) ** 2 / M;
     const sd = Math.sqrt(v) || 1, out = Array.from(d, (x) => (x - m) / sd);
     muCache = { drift: lastDrift, out }; return out; };
-  // Extra shrink on disputed legs: high-beta, lean-side crowd, high
-  // trend level, strong forecast drift, SOL pair split / trailing.
+  // Extra shrink on disputed legs: high-beta, lean crowd, high trend,
+  // strong drift, SOL trailing, RAY/WIF far under the largest fee leg.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
     + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
       * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0)
@@ -255,7 +252,10 @@ export function createJointBook() {
       ? 0.96 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
     + (i === SOL && Math.abs(next[SOL]) < 0.85 * Math.abs(next[JITOSOL])
       ? (Math.abs(next[SOL]) < 0.5 * Math.abs(next[JITOSOL]) ? 5.6 : 5.12)
-        * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
+        * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
+    + ((i === 4 && Math.abs(next[4]) < 0.4 * Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])))
+      || (i === 7 && Math.abs(next[7]) < 0.35 * Math.max(Math.abs(next[0]), Math.abs(next[2]), Math.abs(next[6])))
+      ? 5.12 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
