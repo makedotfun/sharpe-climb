@@ -179,9 +179,8 @@ export function createJointBook() {
   // Extra shrink when the target book contracts gross against held.
   const grossContractShrink = (next) => grossOf(held) - grossOf(next)
     > 0.09 ? 0.055 : 0;
-  // Extra shrink when challenger/EMA sign disagreements carry more
-  // than 0.25 of target gross: the slow challenger trend disagrees
-  // with the target book in the legs that matter most.
+  // Extra shrink when challenger/EMA disagreements carry more
+  // than 0.25 of target gross.
   const emaSignWeightedShrink = (dis, next) => dis.emaSgn.reduce(
     (a, b, j) => a + b * Math.abs(next[j]), 0) > 0.25 ? 0.045 : 0;
   // Extra shrink when the challenger/head sign disagreements carry
@@ -207,11 +206,8 @@ export function createJointBook() {
   const dominantBookDisagreeShrink = (dis, next, book, i) => next[i]
     * imbalance(next) > 0 && next[i] * (book[SYMBOLS[i]] || 0) <= 0
     ? 0.035 * dis.sgn[i] : 0;
-  // Extra shrink growing with how far a leg sits from the
-  // reference book beyond 0.105: the further the target leg
-  // strays from the reference opinion, the less of it is
-  // trusted, and more so when the target book's gross is at
-  // least 0.5, where a stray leg carries more of the book.
+  // Extra shrink growing with distance from the reference
+  // book beyond 0.105, more when gross is at least 0.5.
   const bookDistanceShrink = (next, book, i) => (grossOf(next) >= 0.5
     ? 0.14 : 0.11)
     * Math.max(0, Math.abs(next[i] - (book[SYMBOLS[i]] || 0)) - 0.105);
@@ -223,17 +219,20 @@ export function createJointBook() {
     && grossOf(next) < 0.45 && next[i] * imbalance(next) > 0
     ? 0.055 + 2.0 * (0.45 - grossOf(next)) ** 2 : 0;
   // Extra shrink on a leg that flips sign against a held leg
-  // of real size while landing on the side the target book
-  // leans to: reversing into the crowd is trusted less than
-  // reversing against it.
+  // of real size while landing on the side the book leans to.
   const flipDominantShrink = (next, i) => next[i] * held[i] < 0
     && Math.abs(held[i]) > 0.05 && next[i] * imbalance(next) > 0
     ? 0.04 : 0;
-  // Extra shrink on the largest target leg when it sits against
-  // the book's lean and the challenger disputes its sign.
-  const topLegDisagreeShrink = (dis, next, i) => Math.abs(next[i])
+  // Extra shrink on the largest target leg against the book's
+  // lean when disputed; and by turnover share when its EMA
+  // disputes it too.
+  const topLegDisagreeShrink = (dis, next, i) => (Math.abs(next[i])
     >= Math.max(...Array.from(next, (v) => Math.abs(v)))
-    && next[i] * imbalance(next) < 0 ? 0.05 * dis.sgn[i] : 0;
+    && next[i] * imbalance(next) < 0 ? 0.05 * dis.sgn[i] : 0)
+    + (Math.abs(next[i]) >= Math.max(...Array.from(next, (v) => Math.abs(v)))
+      && dis.emaSgn[i] === 1 ? 0.48 * Math.abs(next[i] - held[i])
+        / Math.max(next.reduce((a, b, j) => a + Math.abs(b - held[j]), 0), 1e-9)
+        * dis.sgn[i] : 0);
   const smallFlipShrink = (next, i) => (next[i] * held[i] < 0
     && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.05
     && next[i] * imbalance(next) !== 0 ? 0.03 : 0)
@@ -252,9 +251,11 @@ export function createJointBook() {
     return Math.abs(next[i]) >= sizes[2] && Math.abs(next[i]) < sizes[1] && dis.emaSgn[i] === 1 ? (0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.96 * Math.abs(next[i] - held[i]) / Math.max(next.reduce((a, b, j) => a + Math.abs(b - held[j]), 0), 1e-9)) * dis.sgn[i] : 0;
   };
   // Extra shrink on a high-beta leg the challenger disputes, by
-  // gross share; and when many legs are disputed on the lean side.
+  // gross share and size against the largest leg; and when many
+  // legs are disputed on the lean side.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
-    + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
+    + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
+      * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
