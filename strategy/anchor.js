@@ -5,7 +5,7 @@ import { SYMBOLS } from './universe.js';
 const M = SYMBOLS.length;
 const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
 const NU = 2.0;
-const DEPTH_BETA = 1.5;
+const DEPTH_BETA = 2.8;
 const CLIP_SIGMA = 3.0;
 const SH_DECAY = 0.992;
 
