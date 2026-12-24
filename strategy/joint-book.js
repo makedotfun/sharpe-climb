@@ -242,9 +242,8 @@ export function createJointBook() {
     for (let j = 0; j < M; j++) v += (d[j] - m) ** 2 / M;
     const sd = Math.sqrt(v) || 1, out = Array.from(d, (x) => (x - m) / sd);
     muCache = { drift: lastDrift, out }; return out; };
-  // Extra shrink on disputed legs: high-beta, lean-side crowd,
-  // high trend level, against a strong forecast drift, and on
-  // SOL when the pair drift splits or SOL trails JITOSOL.
+  // Extra shrink on disputed legs: high-beta, lean-side crowd, high
+  // trend level, strong forecast drift, SOL pair split / trailing.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
     + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
       * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0)
@@ -254,8 +253,9 @@ export function createJointBook() {
       ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
     + (i === SOL && Math.abs(muRel()[JITOSOL] - muRel()[SOL]) > 1.5
       ? 0.96 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
-    + (i === SOL && Math.abs(next[SOL]) < 0.5 * Math.abs(next[JITOSOL])
-      ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
+    + (i === SOL && Math.abs(next[SOL]) < 0.85 * Math.abs(next[JITOSOL])
+      ? (Math.abs(next[SOL]) < 0.5 * Math.abs(next[JITOSOL]) ? 5.6 : 5.12)
+        * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
