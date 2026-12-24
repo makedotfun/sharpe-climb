@@ -231,10 +231,9 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   for (let i = 0; i < M; i++) holder.curBook[i] = target[i];
   return quantiseWeights(holder.curBook);
 }
-// Disagreement between the head book and the challenger book, plus the
-// horizon-relative gap between the challenger and the drift mean.
+// Disagreement between the head and challenger books, plus horizon gap.
 function disagreement(baseline, chal, hzEma, hzEmaFast) {
-  const dis = { abs: [], rel: [], hzRel: [], sgn: [], emaAbs: [], emaSgn: [] };
+  const dis = { abs: [], rel: [], hzRel: [], sgn: [], emaAbs: [], emaSgn: [], execVec: [] };
   const hMu = []; let mc = 0, mh = 0;
   for (let i = 0; i < M; i++) {
     const d = baseline.drift;
@@ -252,6 +251,7 @@ function disagreement(baseline, chal, hzEma, hzEmaFast) {
     dis.sgn[i] = h * c < 0 ? 1 : 0;
     dis.emaAbs[i] = Math.abs(c - hzEma[i]);
     dis.emaSgn[i] = c * hzEmaFast[i] < 0 ? 1 : 0;
+    dis.execVec[i] = chal.execVec ? chal.execVec[i] : 0;
     hzEma[i] += (c - hzEma[i]) / 504; hzEmaFast[i] += (c - hzEmaFast[i]) / 108;
   }
   return dis;
@@ -288,9 +288,9 @@ export function createStrategy() {
         const { tUse, lateEntered } = stepChallengerQP(chal, baseline.drift, baseline.headVec, costs);
         reference = blendReference(chal, baseline.drift, baseline.headVec, chal.chalVec, OUTER_HEAD_W, costs, tUse, lateEntered, target);
         rawHead = blendReference(rawHolder, baseline.drift, baseline.headVec, chal.chalVec, RAW_HEAD_W, costs, tUse, lateEntered, target);
-        book = forecast ? quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t)) : reference;
+        book = forecast ? quantiseWeights(chal.execVec = execute(forecast, reference, rawHead, costs, hour.t)) : reference;
       } else if (forecast && reference !== null) {
-        book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
+        book = quantiseWeights(chal.execVec = execute(forecast, reference, rawHead, costs, hour.t));
       }
       const dis = disagreement(baseline, chal, hzEma, hzEmaFast);
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book, dis);
