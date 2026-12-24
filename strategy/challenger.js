@@ -27,7 +27,7 @@ const INIT_CM = 0.018;
 const INIT_L2 = 2.8;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
-const BAND_BASE = 0.024;
+const BAND_BASE = 0.048;
 const BAND_NEG_GUARD = 1.5;
 
 function fillStressScales(drift, outScale) {
