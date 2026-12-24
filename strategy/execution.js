@@ -2,14 +2,14 @@
 import { SYMBOLS } from './universe.js';
 import { clip, dot } from './posterior.js';
 
-const REF_CALM = 0.57;
+const REF_CALM = 0.75;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
-const SYNC_GAMMA = 22.5;
-const JS_MULT = 1.35;
+const SYNC_GAMMA = 10;
+const JS_MULT = 0.5;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
-const STEP_DAY = 0.88;
+const BAND = 4.0;
+const STEP_DAY = 1.0;
 const STEP_INIT = 0.8;
 const HEAD_ANCHOR = 0.2;
 const DAY_MS = 86400000;
