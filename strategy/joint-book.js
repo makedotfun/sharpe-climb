@@ -249,12 +249,12 @@ export function createJointBook() {
   const smallFlipShrink = (next, i) => next[i] * held[i] < 0
     && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.05
     && next[i] * imbalance(next) !== 0 ? 0.03 : 0;
-  // Extra shrink on the second-largest leg the challenger
-  // disputes, at a lower rate than the largest leg.
+  // Extra shrink on the second-largest disputed leg; if
+  // its EMA disputes it too, charge grows with gross share.
   const secondLegDisagreeShrink = (dis, next, i) => {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
     return Math.abs(next[i]) >= sizes[1] && Math.abs(next[i]) < sizes[0]
-      ? 0.03 * dis.sgn[i] * (1 + dis.emaSgn[i]) : 0;
+      ? dis.sgn[i] * (0.03 * (1 + dis.emaSgn[i]) + 0.24 * dis.emaSgn[i] * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9)) : 0;
   };
   const disagreementCountShrink = (dis, next, i) => dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0;
   const deadbandWidth = (i, next) => {
