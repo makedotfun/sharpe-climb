@@ -269,3 +269,22 @@ export function createStrategy() {
     },
   };
 }
+import { createStrategy as createRobustTrend } from './robust-trend.js';
+const createHeadStrategy = createStrategy;
+createStrategy = function () {
+  const head = createHeadStrategy();
+  const robust = createRobustTrend();
+  return {
+    onBar(hour) {
+      const a = head.onBar(hour) || {};
+      const b = robust.onBar(hour) || {};
+      const out = {};
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+      let gross = 0;
+      for (const k of keys) { out[k] = 0.5 * (a[k] || 0) + 0.5 * (b[k] || 0); gross += Math.abs(out[k]); }
+      if (gross > 1) { for (const k of keys) out[k] /= gross; }
+      for (const k of keys) out[k] = Math.round(out[k] * 1e6) / 1e6;
+      return out;
+    },
+  };
+};
