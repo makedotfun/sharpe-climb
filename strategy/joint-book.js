@@ -13,14 +13,14 @@ const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
-const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
+const REFERENCE = 70; // the same for the reference book, which keeps the result closer to it than an even share would
+const HOLD = 45; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const WIND_DOWN = 200; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
-const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
-const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
+const GROSS_BONUS = 6.5e-5; // per hour and unit of gross: fills the book where it adds least risk
+const LONG_RUN = 0.8; // weight of the long-run variance against the current one in the variance ahead
+const LASTING_LIFT = 0; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
 const FILL_NOISE = 11 / 72;
