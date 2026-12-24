@@ -11,7 +11,7 @@ const FEE_MULT = 1.25;
 const BAND = 1.4;
 const STEP_DAY = 0.88;
 const STEP_INIT = 0.8;
-const HEAD_ANCHOR = 0.2;
+const HEAD_ANCHOR = 0.05;
 const DAY_MS = 86400000;
 
 const gross = w => {
