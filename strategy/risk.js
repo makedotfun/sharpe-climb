@@ -2,11 +2,11 @@
 import { SYMBOLS } from './universe.js';
 
 const M = SYMBOLS.length;
-const COV_SHRINK = 0.25;
+const COV_SHRINK = 0.52;
 const DIAG_SHRINK = 0.35;
 const FACTOR_PEN = 2.0;
 const BETA_PRIOR = 24 * 5e-5;
-const SYM_DEPTH_BETA = 2.5;
+const SYM_DEPTH_BETA = 4.0;
 const MKT_DEPTH_BETA = 0.5;
 
 const ALPHA_COV = 1 - Math.exp(-Math.LN2 / 48);
