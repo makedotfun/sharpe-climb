@@ -12,13 +12,13 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 18; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 5.5e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -110,7 +110,7 @@ export function createJointBook() {
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => 0.5 * x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
