@@ -234,8 +234,7 @@ export function createJointBook() {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
     return Math.abs(next[i]) >= sizes[2] && Math.abs(next[i]) < sizes[1] && dis.emaSgn[i] === 1 ? (0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.96 * Math.abs(next[i] - held[i]) / Math.max(next.reduce((a, b, j) => a + Math.abs(b - held[j]), 0), 1e-9)) * dis.sgn[i] : 0;
   };
-  // Forecast drift of each leg against the others, in
-  // cross-leg standard deviations, from target()'s drift.
+  // Forecast drift of each leg against the others, in cross-leg sd.
   let muCache = { drift: null, out: null };
   const muRel = () => { if (muCache.drift === lastDrift) return muCache.out;
     const d = lastDrift || new Float64Array(M); let m = 0, v = 0;
@@ -243,17 +242,19 @@ export function createJointBook() {
     for (let j = 0; j < M; j++) v += (d[j] - m) ** 2 / M;
     const sd = Math.sqrt(v) || 1, out = Array.from(d, (x) => (x - m) / sd);
     muCache = { drift: lastDrift, out }; return out; };
-  // Extra shrink on a high-beta disputed leg, by gross share and
-  // size against the largest leg; when many legs are disputed on
-  // the lean side; on any disputed leg while the trend level
-  // sits high; and on a disputed leg held against a strong
-  // forecast drift, each by gross share.
+  // Extra shrink on disputed legs: high-beta, lean-side crowd,
+  // high trend level, against a strong forecast drift, and on
+  // SOL when the pair drift splits or SOL trails JITOSOL.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
     + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
       * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0)
     + (vol.liftNow > 1.2 ? 2.56 * Math.abs(next[i])
       / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
     + (muRel()[i] * next[i] < 0 && Math.abs(muRel()[i]) > 1
+      ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
+    + (i === SOL && Math.abs(muRel()[JITOSOL] - muRel()[SOL]) > 1.5
+      ? 0.96 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
+    + (i === SOL && Math.abs(next[SOL]) < 0.5 * Math.abs(next[JITOSOL])
       ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
