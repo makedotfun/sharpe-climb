@@ -18,7 +18,9 @@ const HOLD = 67; // hours over which a trade has to earn its cost, growing with 
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 7.5e-5; // per hour and unit of gross: fills the book where it adds least risk
+const FACTOR_PENALTY = 1.4; // extra charge on net beta exposure: the common drift is the least reliable part
+const TRADE_BAND = 0.02; // a leg moves only when its target has moved this far from the book actually held
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -28,6 +30,8 @@ const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model'
 const OWN_VARIANCE = 1.38 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
+const MR_PULL = 0.0003; // hourly pull of the log price toward its 72-hour mean, cross-sectionally demeaned
+const MR_ALPHA = 0.009579; // 1 - 2^(-1/72)
 
 // Best weight of one symbol for 0.5 v x^2 - g x + k |x - held| + price |x|: the better of a long and a short position.
 function leg(g, v, k, held, price) {
@@ -74,9 +78,10 @@ function bestBook(problem) {
 }
 
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
-function forecast(vol) {
+function forecast(vol, dev) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
+  for (let i = 0; i < M; i++) drift[i] -= MR_PULL * dev[i];
   return { drift, link: pair.link };
 }
 
@@ -102,22 +107,28 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  const ema = new Float64Array(M), devArr = new Float64Array(M);
+  let emaInit = false;
 
   function target(costs, reference) {
     vol.fit();
-    const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
+    const view = outlook(vol, forecast(vol, devArr), stressed), implied = impliedReturns(reference, view);
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
       mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
-      held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
+      held, beta: view.beta, factor: FACTOR_PENALTY * aversion * view.market, cross: aversion * view.shared,
     });
   }
 
   return {
     // seen: hour of the day, log returns r, whether the bars are whole, and the common switch of the pools' depth
     observe(hour, logClose, { r, ok, edge, hour: hourOfDay }) {
+      if (!emaInit) { ema.set(logClose); emaInit = true; }
+      let devMean = 0;
+      for (let i = 0; i < M; i++) { devArr[i] = logClose[i] - ema[i]; devMean += devArr[i] / M; ema[i] += MR_ALPHA * devArr[i]; }
+      for (let i = 0; i < M; i++) devArr[i] -= devMean;
       for (let i = 0; i < M; i++) {
         const { o, h, l } = hour.bars[SYMBOLS[i]];
         variance[i] = barVariance(Math.log(o), Math.log(h), Math.log(l), logClose[i], logClose[i] - r[i]);
@@ -131,7 +142,11 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) held = next;
+        if (next.every(Number.isFinite)) {
+          const banded = new Float64Array(M);
+          for (let i = 0; i < M; i++) banded[i] = abs(next[i] - held[i]) >= TRADE_BAND ? next[i] : held[i];
+          held = banded;
+        }
       }
       return held;
     },
