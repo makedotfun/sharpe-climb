@@ -240,7 +240,7 @@ function fitPrefix(h, n, regime, buf) {
     for (let i = 0; i < 7; i++) yClip[i] = yt[i] + v2 * cov[i * 7 + i];
     projectInnovation(yClip, invV, id, axis, norm, z);
     const energy = dot(z, z) / 6;
-    const disc = 1 - 0.7 * regime[t], age = n - 1 - t;
+    const disc = 1 - 1.0 * regime[t], age = n - 1 - t;
     const taper = max(0.05, 1 - 0.4 * exp(-age / 36));
     const w = disc * invV * clip(1 + 6 * trend[t], 0.35, 1.7) * exp(-0.002 * age) * taper;
     for (let i = 0; i < 7; i++) recSum[i] += w * z[i];
