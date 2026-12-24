@@ -12,14 +12,14 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
+const AVERSION = 40; // risk aversion per unit of hourly variance
+const REFERENCE = 65; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
-const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
+const GROSS_BONUS = 5.0e-5; // per hour and unit of gross: fills the book where it adds least risk
+const LONG_RUN = 0.9; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
@@ -106,11 +106,16 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    const fMean = view.mu.reduce((s, x) => s + x, 0) / M;
+    let nf = 0;
+    for (let i = 0; i < M; i++) { const f = view.mu[i] - fMean; nf += f * f / view.idio[i]; }
+    const strength = Math.sqrt(nf);
+    const refEff = REFERENCE * Math.min(1.25, Math.max(0.8, Math.sqrt(0.045 / Math.max(strength, 1e-6))));
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + refEff;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + refEff * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
