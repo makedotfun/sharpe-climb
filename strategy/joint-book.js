@@ -131,7 +131,7 @@ export function createJointBook() {
     return out;
   };
   const phBetaE = (i) => dead(oppZ(zOf(shrunkResid()[i], 72, 0), zOf(shrunkResid()[i], 264, 72)), 0.2, 0.1);
-  let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  let held = new Float64Array(M), elapsed = -1, stressed = 0, lastDrift = null;
   // Extra shrink on switch (non-scheduled) decisions: challenger far from
   // its own EMA, horizon-relative gap large, or adverse trailing flow.
   const switchShrink = (i, hourOfDay, dis, next) => hourOfDay % 12 === 0 ? 0
@@ -167,63 +167,51 @@ export function createJointBook() {
   const growCountShrink = (next) => next.filter((v, j) => Math.abs(v)
     > 1.5 * Math.abs(held[j]) && Math.abs(held[j]) > 0.02).length >= 4
     ? 0.05 : 0;
-  // Extra shrink when at most three legs share the reference sign.
+  // Extra shrink when few legs share the reference sign.
   const bookDisagreeShrink = (next, book) => next.filter((v, j) => v
     * (book[SYMBOLS[j]] || 0) > 0).length <= 3 ? 0.06 : 0;
-  // Extra shrink on a leg more than 0.1 from the reference book
-  // when at least four held legs are: charged to drifted legs.
+  // Extra shrink on legs drifted from the reference book.
   const heldBookDriftShrink = (book, i) => held.filter((v, j) => Math.abs(v
     - (book[SYMBOLS[j]] || 0)) > 0.1).length >= 4
     && Math.abs(held[i] - (book[SYMBOLS[i]] || 0)) > 0.1 ? 0.04 : 0;
   // Extra shrink when the target book contracts gross against held.
   const grossContractShrink = (next) => grossOf(held) - grossOf(next)
     > 0.09 ? 0.055 : 0;
-  // Extra shrink when challenger/EMA disagreements carry more
-  // than 0.25 of target gross.
+  // Extra shrink when EMA disagreements carry much gross.
   const emaSignWeightedShrink = (dis, next) => dis.emaSgn.reduce(
     (a, b, j) => a + b * Math.abs(next[j]), 0) > 0.25 ? 0.045 : 0;
-  // Extra shrink when challenger/head disagreements carry more
-  // than 0.2 of target gross.
+  // Extra shrink when disagreements carry much gross.
   const signWeightedShrink = (dis, next) => dis.sgn.reduce((a, b, j) => a
     + b * Math.abs(next[j]), 0) > 0.2 ? 0.05 : 0;
-  // Narrower deadband for dominant-side non-fee legs when one-sided.
-  // Extra shrink when long legs carry more than 72% of target
-  // gross: a one-sided long book is trusted less.
+  // Extra shrink when long legs carry most of target gross.
   const longShareShrink = (next) => next.reduce((a, b) => a
     + Math.max(0, b), 0) > 0.72 * grossOf(next) ? 0.03 : 0;
-  // Extra shrink on a dominant-side leg whose sign disagrees with
-  // the challenger book, growing with the leg's own size.
+  // Extra shrink on a dominant-side disputed leg.
   const dominantSignShrink = (dis, next, i) => next[i]
     * imbalance(next) > 0
     ? dis.sgn[i] * (0.035 + 0.1 * Math.abs(next[i])) : 0;
-  // Extra shrink on a dominant-side leg disputed by both the
-  // challenger and the reference book; and on a leg against a
-  // large reference position the challenger also disputes.
+  // Extra shrink on a leg disputed by challenger and book.
   const dominantBookDisagreeShrink = (dis, next, book, i) => (next[i]
     * imbalance(next) > 0 && next[i] * (book[SYMBOLS[i]] || 0) <= 0
     ? 0.035 * dis.sgn[i] : 0)
     + (next[i] * (book[SYMBOLS[i]] || 0) < 0
-      && Math.abs(book[SYMBOLS[i]] || 0) > 0.1
-      ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9)
+      && Math.abs(book[SYMBOLS[i]] || 0) > 0.08
+      ? 0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9)
         * dis.sgn[i] : 0);
-  // Extra shrink growing with distance from the reference
-  // book beyond 0.105, more when gross is at least 0.5.
+  // Extra shrink growing with distance from the reference book.
   const bookDistanceShrink = (next, book, i) => (grossOf(next) >= 0.5
     ? 0.14 : 0.11)
     * Math.max(0, Math.abs(next[i] - (book[SYMBOLS[i]] || 0)) - 0.105);
-  // Extra shrink on a brand-new dominant-side middling leg
-  // opened while gross is low, growing below 0.45 gross.
+  // Extra shrink on a brand-new middling leg at low gross.
   const newLegShrink = (next, i) => Math.abs(held[i]) <= 0.005
     && Math.abs(next[i]) > 0.05 && Math.abs(next[i]) <= 0.0875
     && grossOf(next) < 0.45 && next[i] * imbalance(next) > 0
     ? 0.055 + 2.0 * (0.45 - grossOf(next)) ** 2 : 0;
-  // Extra shrink on a leg that flips sign against a held leg
-  // of real size while landing on the side the book leans to.
+  // Extra shrink on a leg flipping against a held leg.
   const flipDominantShrink = (next, i) => next[i] * held[i] < 0
     && Math.abs(held[i]) > 0.05 && next[i] * imbalance(next) > 0
     ? 0.04 : 0;
-  // Extra shrink on the largest leg against the lean when
-  // disputed; by turnover share when its EMA disputes it too.
+  // Extra shrink on the largest leg against the lean.
   const topLegDisagreeShrink = (dis, next, i) => (Math.abs(next[i])
     >= Math.max(...Array.from(next, (v) => Math.abs(v)))
     && next[i] * imbalance(next) < 0 ? 0.05 * dis.sgn[i] : 0)
@@ -235,27 +223,38 @@ export function createJointBook() {
     && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.05
     && next[i] * imbalance(next) !== 0 ? 0.03 : 0)
     + (next[i] * held[i] < 0 && Math.abs(held[i]) > 0.02 && Math.abs(held[i]) <= 0.06 && next[i] * imbalance(next) < 0 ? 0.03 : 0);
-  // Extra shrink on the second-largest disputed leg; with EMA
-  // dispute too, by gross/top-two/largest share and near-tie.
+  // Extra shrink on the second-largest disputed leg.
   const secondLegDisagreeShrink = (dis, next, i) => {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
     return Math.abs(next[i]) >= sizes[1] && Math.abs(next[i]) < sizes[0]
       ? dis.sgn[i] * (0.03 * (1 + dis.emaSgn[i]) + dis.emaSgn[i] * (0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.32 * Math.abs(next[i]) / Math.max(sizes[0] + sizes[1], 1e-9) + 0.24 * Math.abs(next[i]) / Math.max(sizes[0], 1e-9) + (sizes[1] > 0.8 * sizes[0] ? 0.24 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) : 0))) : 0;
   };
-  // Third-largest leg disputed by challenger and EMA pays by gross share and turnover share.
+  // Third-largest leg disputed by challenger and EMA.
   const thirdLegDisagreeShrink = (dis, next, i) => {
     const sizes = Array.from(next, (v) => Math.abs(v)).sort((a, b) => b - a);
     return Math.abs(next[i]) >= sizes[2] && Math.abs(next[i]) < sizes[1] && dis.emaSgn[i] === 1 ? (0.64 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) + 0.96 * Math.abs(next[i] - held[i]) / Math.max(next.reduce((a, b, j) => a + Math.abs(b - held[j]), 0), 1e-9)) * dis.sgn[i] : 0;
   };
+  // Forecast drift of each leg against the others, in
+  // cross-leg standard deviations, from target()'s drift.
+  let muCache = { drift: null, out: null };
+  const muRel = () => { if (muCache.drift === lastDrift) return muCache.out;
+    const d = lastDrift || new Float64Array(M); let m = 0, v = 0;
+    for (let j = 0; j < M; j++) m += d[j] / M;
+    for (let j = 0; j < M; j++) v += (d[j] - m) ** 2 / M;
+    const sd = Math.sqrt(v) || 1, out = Array.from(d, (x) => (x - m) / sd);
+    muCache = { drift: lastDrift, out }; return out; };
   // Extra shrink on a high-beta disputed leg, by gross share and
   // size against the largest leg; when many legs are disputed on
-  // the lean side; and on any disputed leg while the market's
-  // trend level sits high, by gross share.
+  // the lean side; on any disputed leg while the trend level
+  // sits high; and on a disputed leg held against a strong
+  // forecast drift, each by gross share.
   const disagreementCountShrink = (dis, next, i) => (dis.sgn.reduce((a, b) => a + b, 0) >= 5 && next[i] * imbalance(next) > 0 ? 0.03 : 0)
     + (vol.beta[i] > 1.3 ? 1.28 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i]
       * (1 + Math.abs(next[i]) / Math.max(...Array.from(next, (v) => Math.abs(v)), 1e-9)) : 0)
-    + (vol.liftNow > 1.2 ? 1.28 * Math.abs(next[i])
-      / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
+    + (vol.liftNow > 1.2 ? 2.56 * Math.abs(next[i])
+      / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0)
+    + (muRel()[i] * next[i] < 0 && Math.abs(muRel()[i]) > 1
+      ? 0.48 * Math.abs(next[i]) / Math.max(grossOf(next), 1e-9) * dis.sgn[i] : 0);
   const deadbandWidth = (i, next) => {
     if (i === 0 || i === 2 || i === 6) return 2.5;
     const diff = imbalance(next);
@@ -264,7 +263,8 @@ export function createJointBook() {
 
   function target(costs, reference) {
     vol.fit();
-    const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
+    const fc = forecast(vol); lastDrift = fc.drift;
+    const view = outlook(vol, fc, stressed), implied = impliedReturns(reference, view);
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
