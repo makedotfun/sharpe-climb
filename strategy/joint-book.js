@@ -15,7 +15,7 @@ const EVERY = 12; // hours between two decisions, besides the switches of the st
 const AVERSION = 38; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
-const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
+const WIND_DOWN = 300; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
 const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
@@ -76,6 +76,9 @@ function bestBook(problem) {
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  // Half of the common drift component is estimation noise shared by every symbol; do not bet the book on it.
+  const common = drift.reduce((sum, x) => sum + x, 0) / M;
+  for (let i = 0; i < M; i++) drift[i] -= 0.5 * common;
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
   return { drift, link: pair.link };
 }
@@ -106,7 +109,7 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    const aversion = AVERSION * ((168 + elapsed) / 168) ** 0.25 * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
@@ -133,7 +136,7 @@ export function createJointBook() {
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
         if (next.every(Number.isFinite)) held = next;
       }
-      return held;
+      return held.map((x) => x * 1.12);
     },
   };
 }
