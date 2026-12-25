@@ -28,7 +28,7 @@ const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
+const OUTER_HEAD_W = 0.5;
 const RAW_HEAD_W = 0.5;
 
 function estimateCost(symbol, bar) {
