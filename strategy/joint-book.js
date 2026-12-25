@@ -132,10 +132,10 @@ export function createJointBook() {
     : 0.04 * (dis.emaAbs[i] > 0.09 ? 1 : 0) + 0.04 * (dis.hzRel[i] > 0.4 ? 1 : 0)
       + 0.06 * Math.max(0, advOf(i, 109, next[i]) - 0.5);
   // Leg cap by hour of day; before 13:00 it also depends on the leg, stress,
-  // agreement with the reference book (leg 5) and target gross (leg 3).
+  // agreement with the reference book, the dominant side and target gross.
   const capOf = (hourOfDay, i, stressed, next, book) => hourOfDay >= 18 ? 0.4
     : hourOfDay >= 13 ? i === 3 ? 0.32 : 0.27
-      : i === 5 ? next[i] * (book[SYMBOLS[i]] || 0) > 0 ? 0.27 : 0.25
+      : i === 5 ? next[i] * (book[SYMBOLS[i]] || 0) > 0 ? 0.27 : 0.25 : i === 7 && next[i] * (book[SYMBOLS[i]] || 0) > 0 && next[i] * imbalance(next) > 0 ? 0.2475 : i === 1 && next[i] * (book[SYMBOLS[i]] || 0) > 0 ? 0.24
         : i === 3 && grossOf(next) > 0.5 ? 0.2 : i === 4 ? 0.21 : stressed ? 0.2 : 0.225;
   const dayShrink = (hourOfDay) => hourOfDay >= 18 ? 0.06 : hourOfDay >= 13 ? 0.0525 : 0;
   // Long gross minus short gross of the target book.
