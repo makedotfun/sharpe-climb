@@ -135,8 +135,8 @@ export function createJointBook() {
   // agreement with the reference book, the dominant side and target gross.
   const bookAgree = (i, next, book) => next[i] * (book[SYMBOLS[i]] || 0) > 0;
   const domSide = (i, next) => next[i] * imbalance(next) > 0;
-  const amCapB = (i, stressed, next, book) => i === 3 ? bookAgree(i, next, book) && domSide(i, next) && next[3] * next[4] > 0 ? 0.23 : grossOf(next) > 0.5 ? bookAgree(i, next, book) && domSide(i, next) ? 0.22 : 0.2 : stressed ? 0.2 : 0.225 : i === 4 ? grossOf(next) > 0.5 ? 0.195 : 0.22 : stressed ? 0.2 : 0.225;
-  const amCap = (i, stressed, next, book) => i === 5 ? bookAgree(i, next, book) ? 0.27 : 0.25 : i === 7 && bookAgree(i, next, book) && domSide(i, next) ? Math.abs(next[i]) > 0.15 ? 0.33 : 0.24875 : i === 1 && bookAgree(i, next, book) ? domSide(i, next) ? 0.25 : 0.24 : amCapB(i, stressed, next, book);
+  const amCapB = (i, stressed, next, book) => i === 3 ? bookAgree(i, next, book) && domSide(i, next) ? next[3] * next[4] > 0 ? 0.23 : 0.21 : grossOf(next) > 0.5 ? 0.2 : stressed ? 0.2 : 0.225 : i === 4 ? grossOf(next) > 0.5 ? 0.195 : 0.23 : stressed ? 0.2 : 0.225;
+  const amCap = (i, stressed, next, book) => i === 5 ? bookAgree(i, next, book) ? 0.27 : 0.25 : i === 7 && bookAgree(i, next, book) && domSide(i, next) ? Math.abs(next[i]) > 0.15 ? Math.abs(imbalance(next)) <= 0.06 ? 0.4 : 0.33 : 0.24875 : i === 1 && bookAgree(i, next, book) ? domSide(i, next) ? 0.25 : 0.24 : amCapB(i, stressed, next, book);
   const capOf = (hourOfDay, i, stressed, next, book) => hourOfDay >= 18 ? 0.4 : hourOfDay >= 13 ? i === 3 ? 0.32 : 0.27 : amCap(i, stressed, next, book);
   const dayShrink = (hourOfDay) => hourOfDay >= 18 ? 0.06 : hourOfDay >= 13 ? 0.0525 : 0;
   // Long gross minus short gross of the target book.
