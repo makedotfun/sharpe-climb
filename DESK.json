@@ -1,0 +1,9 @@
+{
+  "campaign": "sharpe-climb-20261224",
+  "entry": 0,
+  "account": "JEPEHHH",
+  "change": "ANCHOR_W=0.36 MOM_DAMP=0.53 ANCHOR_GAMMA=11.8",
+  "local_sharpe_before": 6.700119219682265,
+  "local_sharpe_after": 6.717355783402916,
+  "local_sharpe_gain": 0.017236563720651
+}
