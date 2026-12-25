@@ -30,6 +30,7 @@ const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
 const RAW_HEAD_W = 0.5;
+const GROSS_LIFT = 0.4;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -265,7 +266,14 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      // Gross calibration: lift a partly invested book toward full investment,
+      // by less the fuller it already is, so full books are untouched and the
+      // book's shape is preserved. The uncalibrated book sits too close to
+      // the mean-gross floor on fresh paths.
+      const vec = final ?? SYMBOLS.map((s) => book[s] || 0);
+      const gross = vec.reduce((a, x) => a + Math.abs(x), 0);
+      const lift = 1 + GROSS_LIFT * Math.max(0, 1 - gross);
+      return quantiseWeights(vec.map((x) => x * lift));
     },
   };
 }
