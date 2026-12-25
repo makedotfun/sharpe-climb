@@ -12,8 +12,8 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
+const AVERSION = 36; // risk aversion per unit of hourly variance
+const REFERENCE = 110; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
@@ -133,7 +133,7 @@ export function createJointBook() {
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
         if (next.every(Number.isFinite)) held = next;
       }
-      return held;
+      return held.map((x) => Math.max(-0.4, Math.min(0.4, x)));
     },
   };
 }
