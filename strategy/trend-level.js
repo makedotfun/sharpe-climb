@@ -8,7 +8,7 @@ const MIDDLES = Array.from({ length: 11 }, (_, j) => (j - 5) * GAP / 3);
 const BLOCK = 6; // hours read as one
 const TURNING = 345; // hours: two blocks h hours apart are in the same phase with chance (1 + exp(-2 h / TURNING)) / 2
 const WEIGHT = 1.5; // of one hour's squared miss: eight bars share their shocks and count like six degrees of freedom
-const TRUST = 0.025; // share of the log odds that one hour hands on, since neighbouring hours repeat the same evidence
+const TRUST = 0.05; // share of the log odds that one hour hands on, since neighbouring hours repeat the same evidence
 const CERTAIN = 6; // log odds beyond which more evidence changes nothing
 
 /** Chance that the phase has changed after so many hours. */
