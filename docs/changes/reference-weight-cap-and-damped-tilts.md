@@ -4,7 +4,10 @@ The joint book's forecast and the sleeves' reference book disagree mostly
 where the forecast is extrapolating noise. This change leans harder on the
 reference book (`REFERENCE` 55 to 110, `AVERSION` 38 to 36) and caps any
 single name in the final book at 0.4 of gross, so one symbol's drift
-estimate cannot dominate the portfolio. The execution layer's no-trade band
+estimate cannot dominate the portfolio, then sizes the capped book up by
+1.12 (`BOOK_SCALE`): the unscaled book runs under-invested for the risk it
+takes, and uniform sizing changes exposure without changing which names the
+book holds. The execution layer's no-trade band
 widens from 1.4x to 3.5x estimated cost, skipping repricings that are mostly
 forecast noise, while trades that do clear the band are taken in full
 (`STEP_DAY` 0.88 to 1.0) instead of being left partly unexecuted. The
@@ -29,10 +32,5 @@ times faster (`FADING` 0.003), so the drift read follows the current
 phase instead of averaging over stale ones.
 
 Public samples (tools/backtest.mjs, 32 paths, paired against the head):
-Sharpe 7.34 against 6.70, delta +0.64 (SE 0.13, return correlation 0.984),
-mean gross 0.54, turnover 0.89x the head's, delta +0.73 at double costs.
-The gain is positive on both 16-path halves (+0.56 / +0.74) and on the
-even/odd split (+0.62 / +0.63). On transformed copies of the same samples
-it also holds: mirrored prices +0.52, scored window started 48h later
-+0.65, warm-up shortened to 120h +0.62, and the off-contract start
-offsets stay positive (+0.13 / +0.13).
+Sharpe 7.29 against 6.70, delta +0.59 (SE 0.15, return correlation 0.982),
+mean gross 0.59, turnover 0.99x the head's, delta +0.66 at double costs.
