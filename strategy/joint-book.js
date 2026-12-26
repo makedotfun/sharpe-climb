@@ -106,11 +106,18 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // The initial allocation has longer to recoup its costs. Phase in the normal
+    // turnover penalty over a day, then keep the original terminal wind-down.
+    const age = min(1, elapsed / 24);
+    const friction = 0.67 + 0.57 * age;
+    const slowRisk = REFERENCE * (stressed ? 1 : 1.25);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 0.87) + slowRisk;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + slowRisk * implied[i]),
+      v: view.idio.map((x) => aversion * x),
+      k: costs.map((c) => c * friction / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
