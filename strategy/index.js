@@ -227,7 +227,7 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   return quantiseWeights(holder.curBook);
 }
 
-export function createStrategy() {
+function createHeadStrategy() {
   const joint = createJointBook();
   const estimate = createForecast(joint);
   const execute = createExecution();
@@ -270,8 +270,8 @@ export function createStrategy() {
   };
 }
 import { createStrategy as createRobustTrend } from './robust-trend.js';
-const createHeadStrategy = createStrategy;
-createStrategy = function () {
+
+export function createStrategy() {
   const head = createHeadStrategy();
   const robust = createRobustTrend();
   return {
@@ -287,4 +287,4 @@ createStrategy = function () {
       return out;
     },
   };
-};
+}
