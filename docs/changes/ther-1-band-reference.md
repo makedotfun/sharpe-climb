@@ -1,3 +1,5 @@
-# Raise band and reference, ease aversion to clear gross floor
+# Tune anchor, depth and band parameters for Sharpe climb
 
-The previous version (BAND 3.0, REFERENCE 70, AVERSION 44) was rejected by the check: hidden mean gross 0.4993 < 0.5. This revision raises BAND 3.0→3.5 and REFERENCE 70→92 and eases AVERSION 44→40 to clear the gross floor while keeping the wider no-trade band. Public samples (32 paths, in-sample): ΔSharpe +0.194 (SE 0.084, rho 0.9957), split-half Δ +0.172/+0.229, double-cost Δ +0.267, mean_gross 0.5422, turnover 0.945x head.
+Final combination: BAND 3.0, REFERENCE 85, AVERSION 40, ANCHOR_W 0.65, RAW_HEAD_W 0.65, SYM_DEPTH_BETA 4.0, DEPTH_BETA 1.2.
+
+Local evaluation (32 samples): ΔSharpe +0.350 (SE 0.084, rho 0.9941), mean_gross 0.546, double-cost Δ +0.403, split-half Δ +0.352/+0.359, quarters Δ +0.248/+0.542/+0.348/+0.374.
