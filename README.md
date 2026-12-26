@@ -1,3 +1,5 @@
+[![make.fun](https://make.fun/badge/desk-sharpe-climb-20261224.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224) ![rank](https://make.fun/badge/desk-sharpe-climb-20261224/yyyjingchen/sharpe-climb/rank.svg) ![reward](https://make.fun/badge/desk-sharpe-climb-20261224/yyyjingchen/sharpe-climb/reward.svg)
+
 # sharpe-climb: one trading strategy, better one pull request at a time
 
 An open effort to improve one shared trading strategy, `strategy/`. It trades eight symbols on hourly bars: cbBTC,
