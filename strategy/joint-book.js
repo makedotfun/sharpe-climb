@@ -103,14 +103,21 @@ export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
+  let pressure = 0;
+
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // Keep the slow allocation influential in normal liquidity. After a stress switch, let
+    // the scale relax over one decision interval instead of making a second abrupt trade.
+    const slowRisk = REFERENCE * (1.47 - 0.57 * pressure);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 0.90) + slowRisk;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => x + slowRisk * implied[i]),
+      v: view.idio.map((x) => aversion * x),
+      k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
@@ -128,6 +135,7 @@ export function createJointBook() {
       if (vol.n < WARMUP - 1) return null;
       const now = vol.stress[vol.n - 1];
       elapsed++;
+      pressure = elapsed === 0 ? now : now + (pressure - now) * 2 ** (-1 / EVERY);
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
