@@ -24,7 +24,7 @@ const SHADOW_DECAY = 0.992;
 const SHADOW_CLIP = 3.0;
 const NU_COEF = 0.04;
 const S0_COEF = 0.048;
-const NU_CONF_POW = 0.8;
+const NU_CONF_POW = 0.64;
 const CONF_MAX = 2.4;
 
 /** Create causal state for return, covariance, stress, and persistence estimation. */

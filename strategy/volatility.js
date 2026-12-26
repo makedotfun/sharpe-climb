@@ -27,7 +27,7 @@ const FIRST_ROUNDS = 10;
 const ROUNDS = 2;
 // An hour is twelve five-minute steps and a bar opens after the first: the mean Rogers-Satchell term of such an hour and
 // the variance of its first step around the straight line, both per unit of hourly variance.
-const RANGE_MEAN = 0.5566;
+const RANGE_MEAN = 0.324245;
 const FIRST_STEP = 11 / 144;
 
 /** The variance of one hour as its bar shows it, from log prices; `before` is the previous close. */

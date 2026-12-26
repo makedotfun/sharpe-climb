@@ -6,11 +6,11 @@ const REF_CALM = 0.57;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
 const SYNC_GAMMA = 22.5;
-const JS_MULT = 1.35;
+const JS_MULT = 1.08;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
+const BAND = 2.68;
 const STEP_DAY = 0.88;
-const STEP_INIT = 0.8;
+const STEP_INIT = 0.64;
 const HEAD_ANCHOR = 0.2;
 const DAY_MS = 86400000;
 
