@@ -227,7 +227,7 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   return quantiseWeights(holder.curBook);
 }
 
-export function createStrategy() {
+function createHeadStrategy() {
   const joint = createJointBook();
   const estimate = createForecast(joint);
   const execute = createExecution();
@@ -266,6 +266,25 @@ export function createStrategy() {
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
       return final ? quantiseWeights(final) : { ...book };
+    },
+  };
+}
+import { createStrategy as createRobustTrend } from './robust-trend.js';
+
+export function createStrategy() {
+  const head = createHeadStrategy();
+  const robust = createRobustTrend();
+  return {
+    onBar(hour) {
+      const a = head.onBar(hour) || {};
+      const b = robust.onBar(hour) || {};
+      const out = {};
+      const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
+      let gross = 0;
+      for (const k of keys) { out[k] = 0.5 * (a[k] || 0) + 0.5 * (b[k] || 0); gross += Math.abs(out[k]); }
+      if (gross > 1) { for (const k of keys) out[k] /= gross; }
+      for (const k of keys) out[k] = Math.round(out[k] * 1e6) / 1e6;
+      return out;
     },
   };
 }
