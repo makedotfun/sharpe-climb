@@ -1,5 +1,7 @@
 # sharpe-climb: one trading strategy, better one pull request at a time
 
+[![desk-sharpe-climb-20261224](https://make.fun/badge/desk-sharpe-climb-20261224.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224) [![rank](https://make.fun/badge/desk-sharpe-climb-20261224/tnake43-ai/sharpe-climb/rank.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224) [![reward](https://make.fun/badge/desk-sharpe-climb-20261224/tnake43-ai/sharpe-climb/reward.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224)
+
 An open effort to improve one shared trading strategy, `strategy/`. It trades eight symbols on hourly bars: cbBTC,
 SOL, WETH, JITOSOL, RAY, WIF, POPCAT and FARTCOIN, modelled on eight Solana pools. A pull request lands only if it
 raises the strategy's Sharpe ratio over the current head by a margin. The desk checks that on 256 market paths it
