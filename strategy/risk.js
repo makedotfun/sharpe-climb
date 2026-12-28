@@ -2,8 +2,8 @@
 import { SYMBOLS } from './universe.js';
 
 const M = SYMBOLS.length;
-const COV_SHRINK = 0.25;
-const DIAG_SHRINK = 0.35;
+const COV_SHRINK = 0.75;
+const DIAG_SHRINK = 0.55;
 const FACTOR_PEN = 2.0;
 const BETA_PRIOR = 24 * 5e-5;
 const SYM_DEPTH_BETA = 2.5;
