@@ -12,7 +12,7 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 20; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
@@ -73,9 +73,38 @@ function bestBook(problem) {
   return bookAt(high, problem);
 }
 
+const DEV_THETA = 0.0002; // per hour: pull of a symbol back toward its moving fair value, per unit of deviation
+const DEV_HL = 96; // hours: half-life of the fair-value average the deviation is read against
+
+// Fair-value deviation alpha. Each symbol's log price with the market factor taken out is compared with its own
+// exponentially weighted average (half-life DEV_HL); a symbol sitting above that average is expected to give a
+// little back, and one below it to recover a little, at DEV_THETA per hour per unit of deviation. The drift
+// estimate already contains the persistent part of past returns, so this term is kept small: it mainly trims
+// positions whose recent run has carried them far from their own average.
+function deviationAlpha(vol) {
+  const { n, r, iv, mv, beta, ok } = vol;
+  const a = 1 - Math.pow(0.5, 1 / DEV_HL);
+  const rp = new Float64Array(M), ema = new Float64Array(M), out = new Float64Array(M);
+  let den = 0;
+  for (let t = 0; t < n; t++) {
+    const row = t * M;
+    let num = 0, d = 1 / mv[t];
+    for (let i = 0; i < M; i++) { const w = beta[i] / iv[row + i]; num += w * r[row + i]; d += w * beta[i]; }
+    const f = num / d;
+    den = (1 - a) * den + a;
+    for (let i = 0; i < M; i++) {
+      if (ok[t]) rp[i] += r[row + i] - beta[i] * f;
+      ema[i] = ((1 - a) * (ema[i] * (den - a)) + a * rp[i]) / den;
+    }
+  }
+  for (let i = 0; i < M; i++) out[i] = -DEV_THETA * (rp[i] - ema[i]);
+  return out;
+}
+
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
-  const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  const pair = readPair(vol), drift = driftAhead(vol, pair.link), dev = deviationAlpha(vol);
+  for (let i = 0; i < M; i++) drift[i] += dev[i];
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
   return { drift, link: pair.link };
 }
