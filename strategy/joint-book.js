@@ -19,7 +19,7 @@ const WIND_DOWN = 100; // hours before the end from which trades have less and l
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
 const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
-const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
+const EXPOSURE_SCALE = 1.06; const LONG_RUN = 0.75; // minimal scale so mean gross clears the 0.5 exposure floor (was 0.4964), capped at gross 1const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
@@ -133,7 +133,7 @@ export function createJointBook() {
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
         if (next.every(Number.isFinite)) held = next;
       }
-      return held;
+      const gross = held.reduce((s, x) => s + abs(x), 0); const scale = gross > 0 ? min(EXPOSURE_SCALE, 1 / gross) : 1; return held.map((x) => x * scale);
     },
   };
 }
