@@ -27,7 +27,7 @@ const FADING = 0.0005; // per hour: what an old hour still says about the drift 
 
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
 // its move beyond k * SOL, whose shock is its own; score and information are then carried back to both drifts.
-function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
+function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }, reliability) {
   const row = t * M, k = link * sqrt(iv[row + JITOSOL] / iv[row + SOL]), keep = exp(-FADING * (n - 1 - t));
   const y = r.slice(row, row + M), v = iv.slice(row, row + M), b = beta.slice(), w = new Float64Array(M).fill(1);
   y[JITOSOL] -= k * y[SOL];
@@ -49,16 +49,48 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
   p[SOL] -= k * p[JITOSOL];
   const unit = own.map((x) => sqrt(keep * x / YEAR)), j = INFORMATION / v[JITOSOL];
   for (let i = 0, c = 0; i < M; i++) {
-    score[i] += sqrt(keep) * unit[i] * g[i];
+    score[i] += sqrt(keep) * unit[i] * g[i] * reliability[row + i];
     for (let l = 0; l <= i; l++, c++) info[c] -= unit[i] * unit[l] * p[i] * p[l] / den;
     info[c - 1] += unit[i] * unit[i] * (INFORMATION / v[i] + (i === SOL ? k * k * j : 0));
     if (i === SOL) info[c - 1 - SOL + JITOSOL] -= unit[JITOSOL] * unit[SOL] * k * j;
   }
 }
 
+// Revisit older moves using only bars already closed at this decision. A move followed by
+// unusually high variance is more likely to be a shock than persistent drift. Only the score
+// is tempered, with a bounded adjustment so a single noisy hour cannot reverse its sign.
+function driftReliability({ n, v, r, iv, mv, beta, ok }) {
+  const weights = new Float64Array(n * M), excess = new Float64Array(M);
+  for (let t = n - 1; t >= 0; t--) {
+    const row = t * M;
+    let projection = 0, precision = 1 / mv[t];
+    for (let i = 0; i < M; i++) {
+      const w = beta[i] / iv[row + i];
+      projection += w * r[row + i];
+      precision += w * beta[i];
+    }
+    for (let i = 0; i < M; i++) {
+      const j = row + i;
+      // Record before updating: the most recent bar always gets unit weight.
+      weights[j] = 1 - 0.35 * Math.tanh(excess[i]);
+      excess[i] *= 0.85;
+      if (!ok[t]) continue;
+      const common = beta[i] ** 2;
+      const residual = r[j] - beta[i] * projection / precision;
+      // Combine range and factor-adjusted return evidence in units of expected variance.
+      const rangeRatio = 1.2 * v[j] / (iv[j] + common * mv[t]);
+      const shockRatio = (residual ** 2 + common / precision) / iv[j] / 1.25;
+      const surprise = 0.5 * (rangeRatio + shockRatio);
+      excess[i] += Math.min(3, surprise) - 0.9;
+    }
+  }
+  return weights;
+}
+
 // Scores and information of the drifts and the bars' log odds of a trend, summed over blocks inside or outside stress.
 function readBlocks(vol, link) {
   const { n, ok, stress, odds } = vol, blocks = [];
+  const reliability = driftReliability(vol);
   let block = null;
   for (let t = 0; t < n; t++) {
     if (!block || block.stressed !== stress[t] || block.hours === BLOCK) {
@@ -67,7 +99,7 @@ function readBlocks(vol, link) {
     }
     block.hours++;
     block.odds += odds[t];
-    if (ok[t]) addHour(vol, t, link, block);
+    if (ok[t]) addHour(vol, t, link, block, reliability);
   }
   return blocks;
 }

@@ -1,32 +1,28 @@
-# Match the trading horizon to the risk budget
+# Temper drift estimates after volatility shocks
 
-The reference book tends to grow as it observes more bars. On the public samples,
-the previous joint book averaged 0.335 gross in the first 84 scored hours and
-0.669 in the last 84. Its cost amortization horizon grew with the prefix too,
-so later signals could trigger trades on a smaller expected hourly gain.
+A large return can come from persistent drift or a temporary jump in volatility.
+At a decision time, the strategy can use bars already closed since that return
+to distinguish the two. The latest return has no such evidence and keeps its
+original weight.
 
-This change gives the opening book more room and increases the risk penalty as
-the reference positions mature. Over the same period the amortization horizon
-falls from 78 to 26 hours. The wider no-trade band lets the optimizer keep
-existing positions when trimming them would cost more than the expected benefit.
-Both schedules stop changing one week before the end. The existing stress
-adjustments and final wind-down still apply.
+The drift fit walks the observed prefix backwards once. For each asset, it
+combines the bar range relative to total variance with the squared residual
+relative to own variance. The residual accounts for uncertainty in the common
+factor. A capped, exponentially decayed excess over the reference level sets
+the weight on each older score. The weight stays in [0.65, 1.35]. Carried bars
+decay the evidence without adding a measurement. This changes the drift score
+only, leaving the information matrix and the observed returns intact.
 
-The first desk check measured mean gross of 0.4899, below the 0.50 floor.
-At each decision the revised optimizer measures unused capacity against the
-average gross of the held and reference books. It divides the variance penalty
-by a factor ranging from 1 at full exposure to 1.5 when both books are flat.
-This keeps trading costs in the decision and leaves the unit gross cap intact.
-It can also increase exposure when signals are weak. There is no forced minimum
-for an individual position or path.
+The portfolio uses long-run market and own variance to adjust the forecast
+risk penalty by at most 40% in either direction. It retains the upstream
+reference penalty, stress multipliers and horizon shape. A 10% shorter base
+amortization horizon limits turnover. A modest increase in the gross incentive
+helps offset lower conviction after shocks. These changes replace the earlier
+elapsed-time ramp, which underperformed on the desk.
 
-The time schedule, forecasts and decision times are unchanged in this revision. Earlier exposure can hurt on paths where the
-first signals are noisy, and a wider band can slow the response to a reversal.
-
-## Public sample check
-
-Compare against the parent strategy with
-`node tools/backtest.mjs --head ../head/strategy` from the candidate checkout.
-The 32 public paths contain 336 scored hours each. They cover the ramp but
-not the final week of the full 504-hour evaluation. These paths informed the
-choice of schedule, so the comparison is in-sample.
+The main risk is discounting genuine drift that happens to precede volatility.
+The weight bounds, variance normalizations and risk settings are heuristics.
+The public paths informed development and are shorter than the official paths.
+Run the public comparison with
+`node tools/backtest.mjs --head ../head/strategy` against a checkout of upstream
+main. The paired test on the public paths does not establish a significant gain.

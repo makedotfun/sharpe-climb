@@ -7,23 +7,19 @@ import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
 
-const { abs, max, min, sqrt } = Math;
+const { abs, cbrt, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-// Give the initial book more room, then temper the growing reference positions.
-const OPEN_AVERSION = 15;
-const HEADROOM_GAIN = 0.5; // maximum increase in the risk budget when both books are flat
-const MATURE_AVERSION = 72;
-const RAMP_HOURS = WINDOW - WARMUP; // leave the last week at the mature risk budget
+const TYPICAL_VARIANCE = 5e-5; // hourly variance scale for one unit of market beta
+const AVERSION = 38; // risk aversion per unit of hourly variance
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const OPEN_HOLD = 78; // hours over which a new position can repay its cost
-const MATURE_HOLD = 26;
+const HOLD = 60.3; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 6e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -111,17 +107,12 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    // A wider no-trade band keeps a falling risk budget from forcing repeated small trims.
-    const progress = min(1, elapsed / RAMP_HOURS);
-    const risk = OPEN_AVERSION + progress * (MATURE_AVERSION - OPEN_AVERSION);
-    const horizon = OPEN_HOLD + progress * (MATURE_HOLD - OPEN_HOLD);
-    // Average the held and reference gross so that a lagging book alone cannot drive sizing.
-    // Ease the variance penalty before solving, keeping transaction costs and the gross cap intact.
-    const spare = max(0, 1 - 0.5 * (grossOf(held) + grossOf(reference)));
-    const budget = 1 + HEADROOM_GAIN * spare;
-    const aversion = (risk * (stressed ? STRESS_AVERSION : 1) + REFERENCE) / budget;
+    // Bound the adjustment to the forecast sleeve, leaving the reference penalty unchanged.
+    const level = vol.market + vol.own.reduce((sum, x) => sum + x, 0) / M;
+    const riskScale = 1 + 0.4 * Math.tanh(Math.log(level / TYPICAL_VARIANCE));
+    const aversion = AVERSION * riskScale * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
-    const hold = horizon * left * (stressed ? STRESS_HOLD : 1);
+    const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
       mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
