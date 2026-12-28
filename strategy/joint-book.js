@@ -28,6 +28,7 @@ const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model'
 const OWN_VARIANCE = 1.38 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
+const BOOK_SCALE = 1.2;
 
 // Best weight of one symbol for 0.5 v x^2 - g x + k |x - held| + price |x|: the better of a long and a short position.
 function leg(g, v, k, held, price) {
@@ -133,7 +134,8 @@ export function createJointBook() {
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
         if (next.every(Number.isFinite)) held = next;
       }
-      return held;
+      const gross = grossOf(held), factor = gross > 0 ? min(BOOK_SCALE, 1 / gross) : 1;
+      return held.map((x) => x * factor);
     },
   };
 }
