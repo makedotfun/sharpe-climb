@@ -22,7 +22,7 @@ const WEAK = 0.65; // strength in the two phases outside stress, around an avera
 const STRONG = 1.35;
 const BLOCK = 6; // hours read as one
 const ROUNDS = 6;
-const LASTING = 0.75; // share of the present phase's excess that the coming days keep on average
+const LASTING = 0.45; // share of the present phase's excess that the coming days keep on average
 const FADING = 0.0005; // per hour: what an old hour still says about the drift of today
 
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
