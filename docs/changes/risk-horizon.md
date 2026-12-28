@@ -13,16 +13,23 @@ the weight on each older score. The weight stays in [0.65, 1.35]. Carried bars
 decay the evidence without adding a measurement. This changes the drift score
 only, leaving the information matrix and the observed returns intact.
 
-The portfolio uses long-run market and own variance to adjust the forecast
-risk penalty by at most 40% in either direction. It retains the upstream
-reference penalty, stress multipliers and horizon shape. A 10% shorter base
-amortization horizon limits turnover. A modest increase in the gross incentive
-helps offset lower conviction after shocks. These changes replace the earlier
-elapsed-time ramp, which underperformed on the desk.
+## Exposure and execution
 
-The main risk is discounting genuine drift that happens to precede volatility.
-The weight bounds, variance normalizations and risk settings are heuristics.
-The public paths informed development and are shorter than the official paths.
-Run the public comparison with
-`node tools/backtest.mjs --head ../head/strategy` against a checkout of upstream
-main. The paired test on the public paths does not establish a significant gain.
+The previous submission fell below the mean gross floor (0.4988). This
+revision restores the upstream risk penalty and normal amortization horizon,
+with a higher gross incentive than upstream. The optimizer decides where to
+put extra exposure and still accounts for the cost of changing positions.
+
+During stress, the horizon multiplier falls from 0.28 to 0.18. This raises
+the threshold for a trade while pools are thin. Large changes can still
+clear the threshold. On the public samples I compared each rebalance with
+holding the previous book until the next rebalance, including the cost to
+rejoin. The previous revision lost roughly 2 basis points on average at
+liquidity drops. Only 15 such trades occurred, so that observation motivated
+a test rather than a rule to skip all trades on entry to stress.
+
+The main risks are discounting real trends ahead of volatility, carrying
+extra exposure with weak signals and reacting slowly to a change in regime.
+The public paths informed development and are shorter than the official
+paths. Use `node tools/backtest.mjs --head ../head/strategy` against upstream
+main. The public paired test does not establish a significant gain.
