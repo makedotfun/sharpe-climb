@@ -7,14 +7,18 @@ import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
 
-const { abs, cbrt, max, min, sqrt } = Math;
+const { abs, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+// Give the initial book more room, then temper the growing reference positions.
+const OPEN_AVERSION = 15;
+const MATURE_AVERSION = 72;
+const RAMP_HOURS = WINDOW - WARMUP; // leave the last week at the mature risk budget
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const OPEN_HOLD = 78; // hours over which a new position can repay its cost
+const MATURE_HOLD = 26;
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
@@ -106,9 +110,13 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // A wider no-trade band keeps a falling risk budget from forcing repeated small trims.
+    const progress = min(1, elapsed / RAMP_HOURS);
+    const risk = OPEN_AVERSION + progress * (MATURE_AVERSION - OPEN_AVERSION);
+    const horizon = OPEN_HOLD + progress * (MATURE_HOLD - OPEN_HOLD);
+    const aversion = risk * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
-    const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    const hold = horizon * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
       mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
