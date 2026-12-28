@@ -12,8 +12,15 @@ existing positions when trimming them would cost more than the expected benefit.
 Both schedules stop changing one week before the end. The existing stress
 adjustments and final wind-down still apply.
 
-The schedule uses elapsed hours only. It leaves the forecasts, position limits
-and decision times unchanged. Earlier exposure can hurt on paths where the
+The first desk check measured mean gross of 0.4899, below the 0.50 floor.
+At each decision the revised optimizer measures unused capacity against the
+average gross of the held and reference books. It divides the variance penalty
+by a factor ranging from 1 at full exposure to 1.5 when both books are flat.
+This keeps trading costs in the decision and leaves the unit gross cap intact.
+It can also increase exposure when signals are weak. There is no forced minimum
+for an individual position or path.
+
+The time schedule, forecasts and decision times are unchanged in this revision. Earlier exposure can hurt on paths where the
 first signals are noisy, and a wider band can slow the response to a reversal.
 
 ## Public sample check

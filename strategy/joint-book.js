@@ -14,6 +14,7 @@ const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 // Give the initial book more room, then temper the growing reference positions.
 const OPEN_AVERSION = 15;
+const HEADROOM_GAIN = 0.5; // maximum increase in the risk budget when both books are flat
 const MATURE_AVERSION = 72;
 const RAMP_HOURS = WINDOW - WARMUP; // leave the last week at the mature risk budget
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
@@ -114,7 +115,11 @@ export function createJointBook() {
     const progress = min(1, elapsed / RAMP_HOURS);
     const risk = OPEN_AVERSION + progress * (MATURE_AVERSION - OPEN_AVERSION);
     const horizon = OPEN_HOLD + progress * (MATURE_HOLD - OPEN_HOLD);
-    const aversion = risk * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // Average the held and reference gross so that a lagging book alone cannot drive sizing.
+    // Ease the variance penalty before solving, keeping transaction costs and the gross cap intact.
+    const spare = max(0, 1 - 0.5 * (grossOf(held) + grossOf(reference)));
+    const budget = 1 + HEADROOM_GAIN * spare;
+    const aversion = (risk * (stressed ? STRESS_AVERSION : 1) + REFERENCE) / budget;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = horizon * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
