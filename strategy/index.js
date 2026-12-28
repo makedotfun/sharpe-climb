@@ -15,11 +15,11 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 3;
+const ANCHOR_W = 0.35;
 const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.12;
+const PRIM_MOM = 0.09;
 const MOM_DAMP = 0.55;
-const QP_CAP = 1.4;
+const QP_CAP = 1.15;
 const ANCHOR_GAMMA = 12.2;
 const PRIM_GAMMA = 11.6;
 const COST_MULT = 0.11;
@@ -28,8 +28,13 @@ const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
-const RAW_HEAD_W = 0.35;
+const OUTER_HEAD_W = 0.45;
+const RAW_HEAD_W = 0.4;
+// Final-book overlay: drop dust weights, cap single-name concentration, and
+// do not trade a leg for a change smaller than the deadband.
+const FINAL_TINY = 0.005;
+const FINAL_CAP = 0.4;
+const FINAL_DEADBAND = 0.006;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -227,6 +232,25 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   return quantiseWeights(holder.curBook);
 }
 
+function createFinalOverlay() {
+  const prev = new Array(M).fill(0);
+  return (book) => {
+    const vec = new Array(M).fill(0);
+    let gross = 0;
+    for (let i = 0; i < M; i++) {
+      let w = book[SYMBOLS[i]] || 0;
+      if (Math.abs(w) < FINAL_TINY) w = 0;
+      w = Math.max(-FINAL_CAP, Math.min(FINAL_CAP, w));
+      if (Math.abs(w - prev[i]) < FINAL_DEADBAND) w = prev[i];
+      vec[i] = w;
+      gross += Math.abs(w);
+    }
+    const scale = gross > 1 ? 1 / gross : 1;
+    for (let i = 0; i < M; i++) prev[i] = Math.trunc(vec[i] * scale * GRID) / GRID;
+    return quantiseWeights(vec.map((w) => w * scale));
+  };
+}
+
 export function createStrategy() {
   const joint = createJointBook();
   const estimate = createForecast(joint);
@@ -238,6 +262,7 @@ export function createStrategy() {
   const lp = new Array(M).fill(0);
   const costs = new Array(M).fill(0);
   const target = new Array(M).fill(0);
+  const finalOverlay = createFinalOverlay();
   let reference = null;
   let rawHead = null;
   let book = {};
@@ -265,7 +290,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return finalOverlay(final ? quantiseWeights(final) : book);
     },
   };
 }
