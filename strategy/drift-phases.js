@@ -25,9 +25,38 @@ const ROUNDS = 6;
 const LASTING = 0.75; // share of the present phase's excess that the coming days keep on average
 const FADING = 0.0005; // per hour: what an old hour still says about the drift of today
 
+// The current drift affects both a return residual and the conditional variance of subsequent closed bars.
+// Carry a likelihood derivative backwards through the observed prefix only. No data beyond the decision is used.
+const SHOCK_SLOPE = 0.14; // twice the own GARCH shock weight
+const RETENTION = 0.877;
+const RANGE_WEIGHT = 0.95;
+
+function adjustLocation(vol, t, { v, b, w, g }, carry) {
+  const { mv, iv, own, shape, lift, stress, stressed, hod, beta, r } = vol;
+  const delta = new Float64Array(M), row = t * M;
+  const scale = shape[hod[t]] * (stress[t] ? stressed ** 2 : lift[t]);
+  let den = 1 / mv[t], sum = 0;
+  for (let i = 0; i < M; i++) den += w[i] * b[i] ** 2 / v[i];
+  for (let i = 0; i < M; i++) {
+    const h = iv[row + i] / (scale * own[i]), e = g[i] * v[i] / w[i], z = e * e / v[i];
+    const total = iv[row + i] + beta[i] ** 2 * mv[t], r2 = r[row + i] ** 2 / total;
+    const expected = total * (1 - 0.132 * r2 / (1 + 0.16 * r2));
+    const gap = Math.min(4, vol.v[row + i] / expected) - 1;
+    // Use the later observations before adding this one. Clip the influence of extreme returns and ranges.
+    delta[i] = -SHOCK_SLOPE * Math.min(1, 10 / (z + 0.001)) * h * carry[i] * e / v[i];
+    sum += delta[i] * b[i];
+    const innovation = 0.5 * (w[i] * z + w[i] * b[i] ** 2 / (v[i] * den) - 1);
+    const range = RANGE_WEIGHT * iv[row + i] / total * gap;
+    carry[i] = Math.max(-2.6 / h, Math.min(3.7 / h, RETENTION * carry[i] + (innovation + range) / h));
+  }
+  // Account for the shared market estimate when attributing score changes to individual symbols.
+  for (let i = 0; i < M; i++) g[i] += delta[i] - w[i] * b[i] * sum / (v[i] * den);
+}
+
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
 // its move beyond k * SOL, whose shock is its own; score and information are then carried back to both drifts.
-function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
+function addHour(vol, t, link, { score, info }, carry) {
+  const { n, r, iv, mv, beta, own } = vol;
   const row = t * M, k = link * sqrt(iv[row + JITOSOL] / iv[row + SOL]), keep = exp(-FADING * (n - 1 - t));
   const y = r.slice(row, row + M), v = iv.slice(row, row + M), b = beta.slice(), w = new Float64Array(M).fill(1);
   y[JITOSOL] -= k * y[SOL];
@@ -45,6 +74,7 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
   }
   let den = MARKET_INFORMATION / mv[t];
   for (let i = 0; i < M; i++) { p[i] = INFORMATION * b[i] / v[i]; den += p[i] * b[i]; }
+  adjustLocation(vol, t, { v, b, w, g }, carry);
   g[SOL] -= k * g[JITOSOL];
   p[SOL] -= k * p[JITOSOL];
   const unit = own.map((x) => sqrt(keep * x / YEAR)), j = INFORMATION / v[JITOSOL];
@@ -58,18 +88,18 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
 
 // Scores and information of the drifts and the bars' log odds of a trend, summed over blocks inside or outside stress.
 function readBlocks(vol, link) {
-  const { n, ok, stress, odds } = vol, blocks = [];
+  const { n, ok, stress, odds } = vol, blocks = [], carry = new Float64Array(M);
   let block = null;
-  for (let t = 0; t < n; t++) {
+  for (let t = n - 1; t >= 0; t--) {
     if (!block || block.stressed !== stress[t] || block.hours === BLOCK) {
       block = { stressed: stress[t], hours: 0, odds: 0, score: new Float64Array(M), info: new Float64Array(PACK) };
       blocks.push(block);
     }
     block.hours++;
     block.odds += odds[t];
-    if (ok[t]) addHour(vol, t, link, block);
+    if (ok[t]) addHour(vol, t, link, block, carry);
   }
-  return blocks;
+  return blocks.reverse();
 }
 
 // Inverse and log determinant of a positive matrix, through its Cholesky factor L and the inverse of L.
