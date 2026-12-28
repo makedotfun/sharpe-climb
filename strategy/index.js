@@ -28,8 +28,8 @@ const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
-const RAW_HEAD_W = 0.5;
+const OUTER_HEAD_W = 0.5;
+const RAW_HEAD_W = 1.0;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -84,7 +84,7 @@ function demeanedLogRet(closes, win) {
 
 function computeMomentumBook(closes) {
   const sc = new Array(M).fill(0);
-  const d168 = demeanedLogRet(closes, 168);
+  const d168 = demeanedLogRet(closes, 84);
   const d336 = demeanedLogRet(closes, 336);
   for (let i = 0; i < M; i++) {
     if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
