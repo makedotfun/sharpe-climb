@@ -35,6 +35,11 @@ const RAW_HEAD_W = 0.4;
 const FINAL_TINY = 0.005;
 const FINAL_CAP = 0.4;
 const FINAL_DEADBAND = 0.006;
+// The overlay above shrinks mean gross toward the 0.5 exposure floor; lift
+// the final book toward a target gross so it sits comfortably above the
+// floor on fresh paths too (uniform lift, gross still capped at 1 below).
+const FINAL_TARGET_GROSS = 0.65;
+const FINAL_MAX_LIFT = 1.6;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -241,13 +246,23 @@ function createFinalOverlay() {
       let w = book[SYMBOLS[i]] || 0;
       if (Math.abs(w) < FINAL_TINY) w = 0;
       w = Math.max(-FINAL_CAP, Math.min(FINAL_CAP, w));
-      if (Math.abs(w - prev[i]) < FINAL_DEADBAND) w = prev[i];
+      vec[i] = w;
+      gross += Math.abs(w);
+    }
+    const lift = gross > 0 ? Math.min(FINAL_MAX_LIFT, Math.max(1, FINAL_TARGET_GROSS / gross)) : 1;
+    gross = 0;
+    for (let i = 0; i < M; i++) {
+      let w = vec[i] * lift;
+      if (Math.abs(w - prev[i]) < FINAL_DEADBAND * lift) w = prev[i];
       vec[i] = w;
       gross += Math.abs(w);
     }
     const scale = gross > 1 ? 1 / gross : 1;
-    for (let i = 0; i < M; i++) prev[i] = Math.trunc(vec[i] * scale * GRID) / GRID;
-    return quantiseWeights(vec.map((w) => w * scale));
+    for (let i = 0; i < M; i++) {
+      vec[i] *= scale;
+      prev[i] = Math.trunc(vec[i] * GRID) / GRID;
+    }
+    return quantiseWeights(vec);
   };
 }
 
