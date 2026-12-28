@@ -10,36 +10,18 @@ import { solveL1QP } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
 
-const M = SYMBOLS.length;
-const GRID = 1000000;
-const HOUR_MS = 3600000;
-const MOM_REB_MS = 168 * HOUR_MS;
-const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.09;
-const MOM_DAMP = 0.55;
-const QP_CAP = 1.15;
-const ANCHOR_GAMMA = 12.2;
-const PRIM_GAMMA = 11.6;
-const COST_MULT = 0.11;
-const INIT_COST_MULT = 0.018;
-const INIT_L2 = 2.4;
-const DAILY_L2 = 1.8;
-const L2_EXIT_MULT = 0.35;
-const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.45;
-const RAW_HEAD_W = 0.4;
-// Final-book overlay: drop dust weights, cap single-name concentration, and
-// do not trade a leg for a change smaller than the deadband.
-const FINAL_TINY = 0.005;
-const FINAL_CAP = 0.4;
-const FINAL_DEADBAND = 0.006;
-// The overlay above shrinks mean gross toward the 0.5 exposure floor; lift
-// the final book toward a target gross so it sits comfortably above the
-// floor on fresh paths too (uniform lift, gross still capped at 1 below).
-const FINAL_TARGET_GROSS = 0.65;
-const FINAL_MAX_LIFT = 1.6;
+const M = SYMBOLS.length, GRID = 1000000, HOUR_MS = 3600000;
+const MOM_REB_MS = 168 * HOUR_MS, QP_MS = 24 * HOUR_MS;
+const ANCHOR_W = 0.35, ANCHOR_MOM = 0.2, PRIM_MOM = 0.09, MOM_DAMP = 0.55;
+const QP_CAP = 1.15, ANCHOR_GAMMA = 12.2, PRIM_GAMMA = 11.6;
+const COST_MULT = 0.11, INIT_COST_MULT = 0.018;
+const INIT_L2 = 2.4, DAILY_L2 = 1.8, L2_EXIT_MULT = 0.35, MIN_WARMUP = 168;
+const OUTER_HEAD_W = 0.45, RAW_HEAD_W = 0.4;
+// Final-book overlay: drop dust, cap concentration, deadband small changes.
+// It shrinks mean gross toward the 0.5 floor, so lift the final book toward
+// a target gross (uniform lift, gross still capped at 1 below).
+const FINAL_TINY = 0.005, FINAL_CAP = 0.4, FINAL_DEADBAND = 0.006;
+const FINAL_TARGET_GROSS = 0.65, FINAL_MAX_LIFT = 1.6;
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
