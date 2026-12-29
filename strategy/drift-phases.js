@@ -1,3 +1,4 @@
+import { scenarios } from './trend-change.js';
 // Posterior of the eight slow drifts given every closed hour. A drift scales with the symbol's own volatility and fades over
 // months; a path has either none at all or all of one strength, on a short grid. A hidden regime turns the drifts up and
 // down for days to weeks: the drifts and the course of the regime are estimated together. The phases weight the hours in
@@ -142,7 +143,7 @@ function solveDrifts(blocks, strength, square, tau) {
     for (let j = 0; j <= i; j++, c++) moments[c] = (inverse[i * M + j] + mean[i] * mean[j]) * (i === j ? 1 : 2);
     distance += 0.5 * moments[c - 1] / (tau * tau);
   }
-  return { mean, moments, distance };
+  return { mean, moments, distance, inverse };
 }
 
 // Forward pass over the blocks: likelihood of either phase, its probability given the past, and the total.
@@ -192,14 +193,15 @@ function fitStrength(blocks, tau) {
     pass = forward(blocks, drifts);
   }
   const now = blocks[blocks.length - 1].stressed ? 1 : WEAK + pass.chance[blocks.length - 1] * (STRONG - WEAK);
-  return { mean: drifts.mean, evidence: pass.total - drifts.distance, ahead: 1 + LASTING * (now - 1) };
+  return { inverse:drifts.inverse,strength,square,tau,mean: drifts.mean, evidence: pass.total - drifts.distance, ahead: 1 + LASTING * (now - 1) };
 }
 
 /** Expected log return per hour of every symbol over the coming days; link: correlation of JITOSOL's and SOL's own shocks. */
-export function driftAhead(vol, link) {
+export function driftAhead(vol, link, observe) {
   const blocks = readBlocks(vol, link), fits = STRENGTHS.map(([tau, share]) => ({ share, ...fitStrength(blocks, tau) }));
   // no drift at all: only the bars speak about the phases
   const none = forward(blocks, { mean: new Float64Array(M), moments: new Float64Array(PACK) }).total;
+  observe(scenarios(blocks,fits,none,vol.own,NO_DRIFT));
   const top = fits.reduce((best, f) => max(best, f.evidence), none), mu = new Float64Array(M);
   let all = NO_DRIFT * exp(none - top);
   for (const { share, mean, evidence, ahead } of fits) {
