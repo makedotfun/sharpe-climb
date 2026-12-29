@@ -5,7 +5,7 @@ import { clip, dot } from './posterior.js';
 const REF_CALM = 0.57;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
-const SYNC_GAMMA = 22.5;
+const SYNC_GAMMA = 12;
 const JS_MULT = 1.35;
 const FEE_MULT = 1.25;
 const BAND = 1.4;
