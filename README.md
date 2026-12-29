@@ -28,7 +28,7 @@ The strategy is `strategy/index.js`. It exports `createStrategy()`, which return
   - plain JavaScript for node 22;
   - importing only within `strategy/`;
   - free of I/O, the clock and `Math.random`; `strategy/prng.js` is there if you want seeded draws;
-  - quick: an hour's answer within 2 s, and a whole run of 256 paths (172,032 hours) within 180 s, so about 1 ms an
+  - quick: an hour's answer within 10 s, and a whole run of 256 paths (172,032 hours) within 1,100 s, so about 6 ms an
     hour on average.
 
 The head starts as a plain weekly cross-sectional reversal: once a day, at the bar closing at 00:00 UTC, it buys the
@@ -43,10 +43,14 @@ fights the slow drifts. Good first changes:
 
 ## What can pass, honestly
 
-A check pools 256 paths of 504 scored hours, 129,024 hours an arm. A change that tracks the head closely (its hourly
-returns correlated 0.99 with the head's) passes about half the time when it truly gains 0.26 in Sharpe ratio, and
-nine times in ten at 0.30; a whole new strategy needs a true gain of about 1.7. Gains of 0.10 or less never pass: that is the margin. DESIGN.md
-"What one check can decide" gives the numbers.
+A check pools 256 paths of 504 scored hours, 129,024 hours an arm.
+
+A check credits a change about half the time when its true gain is the margin plus 4.25 standard errors. When the change
+tracks the head closely (its hourly returns correlated 0.99 with the head's) that is about 0.16 more than the margin,
+and about 0.2 more for nine times in ten; a whole new strategy needs far more, from about 1.3 (correlated 0.5) to 2.4
+(not correlated at all). The margin c is 0.10 or 5% of the head's Sharpe ratio, whichever is higher, so it grows as the
+head climbs: 0.10 up to a head of 2, about 0.23 at 4.6. At 4.6 the two figures are about 0.39 and 0.45. A gain at or
+under a check's own margin almost never passes. DESIGN.md "What one check can decide" gives the numbers.
 
 ## The acceptance bar, in plain words
 

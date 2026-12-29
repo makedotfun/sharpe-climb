@@ -103,7 +103,7 @@ the SOL/USDC pool, so every price is USDC, and its open depth has two hops: its 
   - `strategy/prng.js` is a seeded generator, for a strategy that wants random draws;
   - the same bars give the same answers, every run.
 - **The budget.** A path's load (its modules and `createStrategy()`) within 10 s; each hour's answer within 10 s (the
-  check's `--hour-ms`); one run of all 256 paths (172,032 hours) within 600 s (its `--run-ms`), so about 3.5 ms an
+  check's `--hour-ms`); one run of all 256 paths (172,032 hours) within 1,100 s (its `--run-ms`), so about 6 ms an
   hour on average, the runner's own time included. A check runs the head once and the candidate once, and a second
   time only when its first run beats the head by more than the margin (see "The check").
 - **The gate.** The check refuses code that reaches outside:
@@ -187,23 +187,26 @@ authors did.
 ## What one check can decide
 
 SE grows as the candidate moves away from the head. For a Sharpe ratio near 0 it is about √(2 (1 − ρ) × 8760 / n)
-annualised, ρ the correlation of the two arms' hourly returns, n the scored hours. The smallest true gain a check
-credits half the time is about c + 4.25 × SE, and 80% of the time c + (4.25 + 0.84) × SE:
+annualised, ρ the correlation of the two arms' hourly returns, n the scored hours; on the checks run against a head of
+4.6 it measured 2% more than that at ρ 0.99, 5% more at 0.95 and about a fifth more at 0.5. The smallest true gain a check
+credits half the time is about **c + 4.25 × SE**, and 80% of the time c + (4.25 + 0.84) × SE. c grows with the head, so the
+gain needed does too:
 
-| ρ with the head | v1, one real week (168 h, t 3.80) | v2, 256 paths × 504 h (t 4.25) |
-|---|---|---|
-| 0.999 | 1.33 / 1.60 | 0.15 / 0.16 |
-| 0.99 | 3.98 / 4.84 | 0.26 / 0.29 |
-| 0.95 | 8.8 / 10.7 | 0.45 / 0.52 |
-| 0.9 | 12.4 / 15.1 | 0.60 / 0.69 |
-| 0.5 | 27.6 / 33.6 | 1.21 / 1.43 |
-| 0 | 38.9 / 47.5 | 1.67 / 1.98 |
+| ρ with the head | SE measured, 256 paths × 504 h | over c: half the time / 80% | at c = 0.10 (a head of 2 or less) | at c = 0.23 (a head of 4.6), measured |
+|---|---|---|---|---|
+| 0.999 | 0.011 | 0.05 / 0.06 | 0.15 / 0.16 | 0.28 / 0.30 |
+| 0.99 | 0.038 | 0.16 / 0.19 | 0.26 / 0.29 | 0.39 / 0.43 |
+| 0.95 | 0.086 | 0.37 / 0.44 | 0.47 / 0.54 | 0.60 / 0.68 |
+| 0.9 | 0.126 | 0.53 / 0.64 | 0.63 / 0.74 | 0.76 / 0.88 |
+| 0.5 | 0.312 | 1.33 / 1.59 | 1.43 / 1.69 | 1.56 / 1.86 |
+| 0 | 0.569 | 2.42 / 2.90 | 2.52 / 3.00 | 2.62 / 3.18 |
 
-(50% / 80% power, c = 0.10.) So execution, cost and risk changes that track the head (a band, rounding, trading less
-where a pool is thin, scaling by volatility) need gains of a few tenths, and a whole rewrite about 2. The calibration measured the same on the generator itself:
-a change at ρ 0.99 with a true gain of 0.30 is credited in 92% of its checks. Gains of 0.10
-or less are never credited, by design: they are inside the margin. CALIBRATION.md (the house's) measures what the
-generator's own paths give.
+(The last column also carries c's own movement from check to check: 5% of the head's Sharpe ratio on that check's paths.
+That is why nine times in ten at ρ 0.99 takes about 0.45 there, and not the 0.44 a fixed c would give. The standard errors
+were measured against a head of 4.6; against a lower head they are a little closer to the formula.)
+So execution, cost and risk changes that track the head (a band, rounding, trading less where a pool is thin, scaling by
+volatility) need true gains of a few tenths, more as the head climbs, and a whole rewrite about 2. Gains at or under c are
+almost never credited, by design. CALIBRATION.md (the house's) measures what the generator's own paths give.
 
 ## The bar
 
@@ -268,11 +271,14 @@ There are two pods. Neither one alone both runs the code and decides.
 - **Stage one, untrusted.** It generates the check's 256 paths from the house's hidden input, then runs the head (the
   staged `/base`) and the candidate, each in its own child process under node's permission model, which reads only
   its strategy directory. On each path the strategy is loaded in a fresh context with code generation from strings
-  off.
+  off. Every 32 paths a new process takes over, so what earlier paths left in memory never adds up. If a process dies,
+  or misses a time limit while it holds earlier paths, the path it was on runs again alone in a new one, and only a
+  failure there counts against the strategy.
   - The runner writes one hour, waits for that hour's answer, then writes the next. So a path's future is never in
     the strategy's memory or readable by it.
   - Only JSON text crosses the boundary.
-  - Every run is inside per-load, per-hour and whole-run time budgets (10 s, 10 s and 600 s).
+  - Every run is inside per-load, per-hour and whole-run time budgets (10 s, 10 s and 1,100 s). The
+    current head's own run has 15% more than the whole-run time, 1,265 s.
 - **The runs.** A check is two runs, three for a candidate worth crediting, one at a time:
   - **The head, once.** Its determinism is proven where it is the tree under check: the whole-tree check runs the
     head twice and holds the two runs equal. The sandbox takes the clock, the randomness and shared memory away, so

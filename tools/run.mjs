@@ -30,28 +30,40 @@
 // head's run ends before any candidate code is loaded, in another process, so nothing a candidate does reaches the
 // head's answers.
 //
-// ONE RUN is one child process, tools/host.mjs (its header: node's permission model reading only the strategy
+// ONE RUN goes over every path in order, PATHS_A_PROCESS of them in a child process and the next ones in a new one, one
+// process at a time. A child is tools/host.mjs (its header: node's permission model reading only the strategy
 // directory and host.mjs, no write, child process, worker, addon or WASI; the strategy in a vm context with code
-// generation from strings and wasm off; only strings cross), over every path in order: before each, `#path <p>`, on
-// which the child makes a fresh context and loads the strategy anew, so paths stay independent. LOCK-STEP: the runner
+// generation from strings and wasm off; only strings cross). Before each path goes `#path <p>`, on which the child
+// makes a fresh context and loads the strategy anew, so paths stay independent, and which process a path runs in changes
+// no answer. LOCK-STEP: the runner
 // writes hour k's JSON (engine.mjs hourAt) as one line, waits for that hour's answer, reads it against the contract
 // (engine.mjs readTargets), and only then writes hour k + 1. So no later hour is ever in the child's memory or in a
 // pipe it can read.
+//
+// THE MEMORY. Node frees no context while its process lives, so a child holds what every path it ran left behind (5 to 8
+// MB a path, more for a strategy that keeps more). One child over all 256 paths filled its heap (HOST_HEAP_MB) near the
+// end: its collections took seconds, and some died there, on memory the harness held and not the strategy. Hence the new
+// process every PATHS_A_PROCESS paths, and THE SECOND LOOK: a child that dies is no verdict, nor is one that misses a
+// load's or an hour's time while it holds earlier paths. The path it was on runs again from its first hour, alone in a
+// new process that holds nothing else. If it fails there too, the strategy failed it, and that is the run's failure. If
+// it answers, the first end was the harness's: those answers stand, the run goes on with half as many paths a process,
+// and the run's `restarts` names it. A second look runs inside the same run budget.
 //
 // THE BUDGETS, every one inside the untrusted seat's 900 s wall (validators/command config.ts COMMAND_LIMITS):
 //   - load_ms  a path's load: the modules' evaluation and createStrategy() (10 s);
 //   - hour_ms  one hour's answer, from its line written to its answer read (2 s);
 //   - run_ms   one run, start to last answer of the last path (180 s); a check's three runs at most (head, candidate,
-//              candidate) 540 s, a tree run's two 360 s. The campaign names its own (campaign.yaml run_cmd: --run-ms,
-//              --hour-ms).
+//              candidate) 567 s, a tree run's two 414 s. The campaign names its own (campaign.yaml run_cmd: --run-ms,
+//              --hour-ms). The head's run has HEAD_RUN_SHARE times it, a check's and a tree run's alike: the head runs on
+//              every check's machine, a slow one too.
 // The child's vm stops the strategy at load_ms or hour_ms; the runner kills the child (SIGKILL) GRACE_MS past either,
 // and at run_ms, whatever the child is doing.
 //
 // THE BLAME. A run fails on its first of: `load` (a module refused or threw, no createStrategy, or it did not return
 // {onBar}), `threw` (onBar threw), `off_shape` (an answer off the contract), `timeout` (load_ms or hour_ms), `budget`
-// (run_ms), `crashed` (the process ended early: a kill, its memory, an exit), `protocol` (a line off the protocol), and
+// (run_ms), `crashed` (the process ended early, twice: THE SECOND LOOK), `protocol` (a line off the protocol), and
 // two that are never the strategy's: `setup` (host.mjs found the permission model off or granting more, before any
-// strategy code loaded) and `spawn` (the process could not start). An arm whose runs both finished but answered
+// strategy code loaded, or the process not up in time) and `spawn` (the process could not start). An arm whose runs both finished but answered
 // differently at some path and hour is `nondeterministic` (an arm of two runs: a check's head runs once, and a
 // candidate under the screen too). A failed or nondeterministic arm's blame is:
 //   - `house` for the head arm, and for any arm failing `setup` or `spawn`: stage two answers FAULT verify_fault;
@@ -61,7 +73,7 @@
 // it run); 1 when result.json cannot be written; 2 on bad arguments.
 //
 // RESULT ($MAKEFUN_OUTPUT_DIR/result.json, the desk's /output; --out):
-//   {schema: makefun/sharpe-climb-run/v3, mode: check | tree, node, budgets: {hour_ms, load_ms, run_ms},
+//   {schema: makefun/sharpe-climb-run/v3, mode: check | tree, node, budgets: {hour_ms, load_ms, run_ms, head_run_ms},
 //    synthetic: {version, gen_sha256, prior_sha256, prior_version, layout, candidate_tree, head_tree, paths: [the
 //                sha256 of each path's bars, gen.mjs marketDigest], issue},
 //    arms: {head, candidate (a check's, once its head ran whole)}, screen: {t, second, issue} | null (a check's, once
@@ -69,7 +81,8 @@
 // with each arm
 //   {strategy, status: ok | failed | nondeterministic, blame, failure: {kind, path, hour, detail} | null,
 //    books: [[[micro-weight per symbol] per scored hour] per path] | null, books_sha256, answers_sha256,
-//    runs: [{ok, paths, hours, failure, answers_sha256, books_sha256, max_load_ms, wall_ms, max_hour_ms}, ...]}
+//    runs: [{ok, paths, hours, failure, answers_sha256, books_sha256, max_load_ms, wall_ms, max_hour_ms, processes,
+//            restarts: [{kind, path, hour, detail}, ...]}, ...]}
 // `runs` one a run: a check's head 1, its candidate 1 or 2 (2 past the screen), a tree run's arm 2. `screen.t` is the
 // runner's own figure, which stage two never believes: it recomputes the test from the books.
 // `books` are the quantised answers each scored hour holds (engine.mjs booksOf: the answers after hours W - 1 to
@@ -98,8 +111,12 @@ export const GRACE_MS = 1000;
 export const RUNS = 2;
 /** A check's head arm's runs: its determinism is the whole-tree check's proof (THE ARMS). */
 export const HEAD_RUNS = 1;
+/** The head's whole-run budget over a candidate's (THE BUDGETS). */
+export const HEAD_RUN_SHARE = 1.15;
 /** The child's heap: two of them never run at once, and the seat has 4 GiB. */
 export const HOST_HEAP_MB = 1024;
+/** The most paths one child process runs before a new one takes over (THE MEMORY). */
+export const PATHS_A_PROCESS = 32;
 export const HOST = fileURLToPath(new URL('./host.mjs', import.meta.url));
 /** The longest stdout line the runner reads from a child: an answer of MAX_ANSWER_BYTES, escaped, and its envelope. */
 export const MAX_LINE = 2 * MAX_ANSWER_BYTES + 4096;
@@ -136,21 +153,24 @@ export function hourLines(market) {
 }
 
 /**
- * One run of the strategy at `dir` over every path, in its own child process, in lock-step. `paths` are [{market,
- * lines}] (lines hourLines(market)). Resolves (never rejects) to {ok, paths, hours, failure: {kind, path, hour, detail}
- * | null, answers: [micro-weight arrays per hour] per path | null, answers_sha256, max_load_ms, wall_ms, max_hour_ms}.
+ * One run of the strategy at `dir` over every path, in lock-step, its processes one after the other (ONE RUN, THE
+ * MEMORY). `paths` are [{market, lines}] (lines hourLines(market)); `pathsAProcess` is PATHS_A_PROCESS unless handed one
+ * (a test's). Resolves (never rejects) to {ok, paths, hours, failure: {kind, path, hour, detail} | null, answers:
+ * [micro-weight arrays per hour] per path | null, answers_sha256, max_load_ms, wall_ms, max_hour_ms, processes, restarts:
+ * [{kind, path, hour, detail}]}: `processes` the children it started, `restarts` the ends a second look found not the
+ * strategy's (THE SECOND LOOK).
  */
-export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST } = {}) {
+export async function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST, pathsAProcess = PATHS_A_PROCESS } = {}) {
   const started = performance.now();
   const deadline = started + budgets.run_ms;
   const answers = [];
-  let current = [];
+  const restarts = [];
   let maxLoadMs = 0;
   let maxHourMs = 0;
   let hoursDone = 0;
-  let real;
+  let processes = 0;
 
-  function finish(failure) {
+  const finish = (failure) => {
     const ok = failure === null;
     return {
       ok,
@@ -162,14 +182,52 @@ export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST
       max_load_ms: ms(maxLoadMs),
       wall_ms: ms(performance.now() - started),
       max_hour_ms: ms(maxHourMs),
+      processes,
+      restarts,
     };
-  }
+  };
 
+  let real;
   try {
     real = realpathSync(dir);
   } catch {
-    return Promise.resolve(finish({ kind: 'load', path: null, hour: null, detail: `no strategy directory at ${dir}` }));
+    return finish({ kind: 'load', path: null, hour: null, detail: `no strategy directory at ${dir}` });
   }
+  let size = pathsAProcess;
+  // The end whose path is being looked at a second time, alone in its process; null outside a second look.
+  let first = null;
+  do {
+    const from = answers.length;
+    const r = await runProcess(real, paths, from, first === null ? Math.min(from + size, paths.length) : from + 1, { budgets, host, deadline });
+    processes += 1;
+    answers.push(...r.answers);
+    maxLoadMs = Math.max(maxLoadMs, r.max_load_ms);
+    maxHourMs = Math.max(maxHourMs, r.max_hour_ms);
+    hoursDone += r.answers.reduce((n, a) => n + a.length, 0);
+    if (r.failure === null) {
+      if (first !== null) restarts.push(first);
+      first = null;
+    } else if (first === null && (r.failure.kind === 'crashed' || (r.failure.kind === 'timeout' && r.failure.path > from))) {
+      first = r.failure;
+      size = Math.max(1, Math.floor(size / 2));
+    } else {
+      hoursDone += r.partial;
+      return finish(r.failure);
+    }
+  } while (answers.length < paths.length);
+  return finish(null);
+}
+
+/**
+ * One child process over paths[from..to): resolves (never rejects) to {answers: the paths it finished, partial: the
+ * hours answered of the one it did not, failure, max_load_ms, max_hour_ms}. Paths keep their numbers in the check.
+ */
+function runProcess(real, paths, from, to, { budgets, host, deadline }) {
+  const answers = [];
+  let current = [];
+  let maxLoadMs = 0;
+  let maxHourMs = 0;
+  const finish = (failure) => ({ answers, partial: failure === null ? 0 : current.length, failure, max_load_ms: maxLoadMs, max_hour_ms: maxHourMs });
 
   return new Promise((resolveRun) => {
     let child;
@@ -181,7 +239,7 @@ export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST
     }
     let settled = false;
     let phase = 'hello';
-    let p = 0;
+    let p = from;
     let k = 0;
     let sentAt = 0;
     let timer = null;
@@ -202,7 +260,7 @@ export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST
       const left = deadline - performance.now();
       const wait = Math.min(budget + GRACE_MS, left);
       const why = wait < budget + GRACE_MS ? 'budget' : kind;
-      timer = setTimeout(() => (why === 'budget' ? fail('budget', `the run passed its ${budgets.run_ms} ms budget`) : fail('timeout', phase === 'hour' ? `no answer within ${budgets.hour_ms} ms` : `the strategy did not load within ${budgets.load_ms} ms`)), Math.max(0, wait));
+      timer = setTimeout(() => (why === 'budget' ? fail('budget', `the run passed its ${budgets.run_ms} ms budget`) : phase === 'hello' ? fail('setup', `the host process did not start within ${budgets.load_ms} ms`) : fail('timeout', phase === 'hour' ? `no answer within ${budgets.hour_ms} ms` : `the strategy did not load within ${budgets.load_ms} ms`)), Math.max(0, wait));
     };
     const sendPath = () => {
       phase = 'load';
@@ -235,7 +293,7 @@ export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST
       }
       if (phase === 'hello') {
         if (msg.hello !== true) return fail('protocol', 'the host did not start');
-        if (paths.length === 0) return settle(null);
+        if (from === to) return settle(null);
         return sendPath();
       }
       if (phase === 'load') {
@@ -254,14 +312,14 @@ export function runStrategy(dir, paths, { budgets = DEFAULT_BUDGETS, host = HOST
       const read = readTargets(value, paths[p].market.symbols);
       if (read.micro === undefined) return fail('off_shape', read.issue);
       current.push(read.micro);
-      hoursDone += 1;
       k += 1;
       // Anything already read past this answer was written before the next line was: off the lock-step.
       if (out.length > 0) return fail('protocol', `output before path ${p} hour ${k} was written`);
       if (k < paths[p].lines.length) return sendHour();
       answers.push(current);
+      current = [];
       p += 1;
-      if (p === paths.length) return settle(null);
+      if (p === to) return settle(null);
       return sendPath();
     };
 
@@ -368,6 +426,9 @@ export async function runCandidate(dir, paths, head, options = {}, screen = scre
   return { arm: armOf(dir, [first, second], 'candidate', paths), screen: s };
 }
 
+/** The budgets of a run of the head: `budgets` with HEAD_RUN_SHARE of its run_ms. */
+export const headBudgetsOf = (budgets) => ({ ...budgets, run_ms: Math.round(budgets.run_ms * HEAD_RUN_SHARE) });
+
 /** The trees' digests of a check (./strategy and the head's), or of a tree run: {trees} or {issue}. */
 export function treesOf({ head, strategy, tree }) {
   if (tree) return { trees: { candidate: TREE_RUN_DIGEST, head: TREE_RUN_DIGEST } };
@@ -384,7 +445,7 @@ export function treesOf({ head, strategy, tree }) {
  * directories, screen verify.mjs screenT unless handed one (a test's; the command line never does).
  */
 export async function runStageOne({ synthetic: syntheticDir, head, strategy, tree = false, budgets = DEFAULT_BUDGETS, host = HOST, screen = screenT }) {
-  const result = { schema: RESULT_SCHEMA, mode: tree ? 'tree' : 'check', node: process.version, budgets: { ...budgets }, synthetic: null, arms: {}, ...(tree ? {} : { screen: null }), fault: null };
+  const result = { schema: RESULT_SCHEMA, mode: tree ? 'tree' : 'check', node: process.version, budgets: { ...budgets, head_run_ms: headBudgetsOf(budgets).run_ms }, synthetic: null, arms: {}, ...(tree ? {} : { screen: null }), fault: null };
   const houseFault = (issue) => {
     result.synthetic = { issue };
     result.fault = 'verify_fault';
@@ -403,11 +464,12 @@ export async function runStageOne({ synthetic: syntheticDir, head, strategy, tre
   result.synthetic = syntheticInfo(s.synthetic, t.trees, generated.map((g) => g.digest));
   const paths = generated.map((g) => ({ market: g.market, lines: hourLines(g.market) }));
   const options = { budgets, host };
+  const ofHead = { budgets: headBudgetsOf(budgets), host };
   if (tree) {
-    result.arms.head = await runArm(strategy, paths, 'tree', options);
+    result.arms.head = await runArm(strategy, paths, 'tree', ofHead);
     return result;
   }
-  result.arms.head = await runArm(head, paths, 'house', options, HEAD_RUNS);
+  result.arms.head = await runArm(head, paths, 'house', ofHead, HEAD_RUNS);
   // A head that did not run whole is the house's: no candidate code loads, and stage two FAULTs on `fault`.
   if (result.arms.head.status !== 'ok') {
     result.fault = 'verify_fault';
@@ -470,7 +532,11 @@ async function main() {
     process.stderr.write(`run.mjs: result.json could not be written: ${e.message}\n`);
     process.exit(1);
   }
-  const said = Object.entries(result.arms).map(([name, a]) => `${name} ${a.status}${a.failure ? ` (${a.failure.kind}${a.failure.path === null ? '' : ` at path ${a.failure.path}`}${a.failure.hour === null ? '' : ` hour ${a.failure.hour}`})` : ''}`);
+  const again = (a) => {
+    const n = a.runs.reduce((sum, r) => sum + r.restarts.length, 0);
+    return n === 0 ? '' : ` (${n} path${n === 1 ? '' : 's'} answered on a second look)`;
+  };
+  const said = Object.entries(result.arms).map(([name, a]) => `${name} ${a.status}${a.failure ? ` (${a.failure.kind}${a.failure.path === null ? '' : ` at path ${a.failure.path}`}${a.failure.hour === null ? '' : ` hour ${a.failure.hour}`})` : ''}${again(a)}`);
   process.stdout.write(`sharpe-climb run: ${result.synthetic.issue ? `the markets: ${result.synthetic.issue}` : said.join(', ')}\n`);
 }
 
