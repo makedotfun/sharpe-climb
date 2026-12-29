@@ -15,9 +15,9 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.06;
+const ANCHOR_W = 0.45;
+const ANCHOR_MOM = 0.1;
+const PRIM_MOM = 0.12;
 const MOM_DAMP = 0.55;
 const QP_CAP = 1.0;
 const ANCHOR_GAMMA = 12.2;
@@ -84,7 +84,7 @@ function demeanedLogRet(closes, win) {
 
 function computeMomentumBook(closes) {
   const sc = new Array(M).fill(0);
-  const d168 = demeanedLogRet(closes, 168);
+  const d168 = demeanedLogRet(closes, 120);
   const d336 = demeanedLogRet(closes, 336);
   for (let i = 0; i < M; i++) {
     if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
