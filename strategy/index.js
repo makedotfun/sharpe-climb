@@ -265,7 +265,10 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      if (!final) return { ...book };
+      // Fee-tilted gross: 25 bps pools carry less, 4 bps pools more (constant, so no added turnover).
+      const tilted = final.map((w, i) => w * 1.05 * (FEE_BPS[SYMBOLS[i]] > 10 ? 0.88 : 1.06));
+      return quantiseWeights(tilted);
     },
   };
 }
