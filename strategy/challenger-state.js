@@ -11,7 +11,7 @@ const BETA_ALPHA = 1 - Math.exp(-Math.LN2 / 168);
 const BETA_PRIOR = 48 * BETA_ALPHA;
 const SHADOW_DECAY = 0.9985;
 const MKT_SH_DECAY = 0.996;
-const SP_HL = 96;
+const SP_HL = 48;
 const ALPHA_SP96 = 1 - Math.exp(-Math.LN2 / SP_HL);
 const SP_DECAY = 0.996;
 
