@@ -15,11 +15,11 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
+const ANCHOR_W = 0.65;
 const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.06;
+const PRIM_MOM = 0.15;
 const MOM_DAMP = 0.55;
-const QP_CAP = 1.0;
+const QP_CAP = 1.4;
 const ANCHOR_GAMMA = 12.2;
 const PRIM_GAMMA = 11.6;
 const COST_MULT = 0.11;
@@ -30,6 +30,7 @@ const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
 const RAW_HEAD_W = 0.5;
+const FINAL_SCALE = 1.15; // joint book is gross-shy (mean ~0.53); scale toward the cap
 
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
@@ -265,7 +266,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return final ? quantiseWeights(final.map((x) => x * FINAL_SCALE)) : { ...book };
     },
   };
 }
