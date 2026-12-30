@@ -12,13 +12,14 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 25; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 40; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const AVERSION =20; // risk aversion per unit of hourly variance
+const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
+const HOLD = 110; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 1.05e-4; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const FORECAST_W = 0.5;
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -87,7 +88,7 @@ function outlook(vol, { drift, link }, stressed) {
   const level = vol.market * ahead(hm), market = MARKET_VARIANCE * level;
   const idio = own.map((x, i) => OWN_VARIANCE * x * ahead(hi[i]) + FILL_NOISE * beta[i] ** 2 * level);
   const shared = LINKED_VARIANCE * link * sqrt(idio[JITOSOL] * idio[SOL]);
-  return { beta, market, idio, shared, mu: drift.map((x, i) => x + 0.5 * (idio[i] + beta[i] ** 2 * market)) };
+  return { beta, market, idio, shared, mu: drift.map((x, i) => FORECAST_W * x + 0.5 * (idio[i] + beta[i] ** 2 * market)) };
 }
 
 // The returns for which `book` would be the best one at no cost, for one unit of risk aversion.
