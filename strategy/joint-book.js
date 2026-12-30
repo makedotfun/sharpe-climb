@@ -106,12 +106,18 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // Keep the full hedge under stress. In a quiet market, damp the adjustment on a
+    // matched book and restore the full penalty as the reference takes on market risk.
+    const betaLoad = abs(exposure(reference, view.beta));
+    const factorScale = stressed ? 1 : min(1, 0.62 + 1.8 * betaLoad);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 0.88) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
-      held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
+      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]),
+      v: view.idio.map((x) => aversion * x),
+      k: costs.map((c) => c * (elapsed === 0 ? 0.72 : 1.16) / hold),
+      held, beta: view.beta, factor: factorScale * aversion * view.market, cross: aversion * view.shared,
     });
   }
 
