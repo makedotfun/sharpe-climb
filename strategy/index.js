@@ -19,6 +19,8 @@ const ANCHOR_W = 0.35;
 const ANCHOR_MOM = 0.2;
 const PRIM_MOM = 0.06;
 const MOM_DAMP = 0.55;
+const MOM_SHORT_WIN = 72;
+const MOM_SHORT_W = 0.25;
 const QP_CAP = 1.0;
 const ANCHOR_GAMMA = 12.2;
 const PRIM_GAMMA = 11.6;
@@ -84,11 +86,30 @@ function demeanedLogRet(closes, win) {
 
 function computeMomentumBook(closes) {
   const sc = new Array(M).fill(0);
+  const d72 = demeanedLogRet(closes, MOM_SHORT_WIN);
   const d168 = demeanedLogRet(closes, 168);
   const d336 = demeanedLogRet(closes, 336);
+  // Volatility scaling: divide each symbol's signal by its recent realised volatility
+  // so low-vol symbols (more reliable signal) get higher weight than high-vol ones.
+  const vol = new Array(M).fill(1);
   for (let i = 0; i < M; i++) {
-    if (d168 !== null && d168[i] !== null) sc[i] += d168[i];
-    if (d336 !== null && d336[i] !== null) sc[i] += 2 * d336[i];
+    const arr = closes[i];
+    if (arr.length > 24) {
+      let sumSq = 0;
+      let cnt = 0;
+      const start = Math.max(0, arr.length - 72);
+      for (let j = start; j < arr.length - 1; j++) {
+        const ret = Math.log(arr[j + 1] / arr[j]);
+        sumSq += ret * ret;
+        cnt++;
+      }
+      if (cnt > 0) vol[i] = Math.sqrt(sumSq / cnt);
+    }
+  }
+  for (let i = 0; i < M; i++) {
+    if (d72 !== null && d72[i] !== null) sc[i] += MOM_SHORT_W * d72[i] / vol[i];
+    if (d168 !== null && d168[i] !== null) sc[i] += (1 - MOM_SHORT_W) * d168[i] / vol[i];
+    if (d336 !== null && d336[i] !== null) sc[i] += 2 * d336[i] / vol[i];
   }
   let gross = 0;
   for (let i = 0; i < M; i++) gross += Math.abs(sc[i]);
