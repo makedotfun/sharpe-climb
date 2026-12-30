@@ -6,10 +6,10 @@ const REF_CALM = 0.57;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
 const SYNC_GAMMA = 22.5;
-const JS_MULT = 1.35;
+const JS_MULT = 1.0;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
-const STEP_DAY = 0.88;
+const BAND = 2.2;
+const STEP_DAY = 1.0;
 const STEP_INIT = 0.8;
 const HEAD_ANCHOR = 0.2;
 const DAY_MS = 86400000;
@@ -64,7 +64,7 @@ function constrained(problem) {
   return w;
 }
 
-function objective(f, d, costs, prev, direction, isInit, dayFloat) {
+function objective(f, d, costs, prev, direction, isInit, dayFloat, costEwma) {
   const refW = REF_CALM + f.stress * (REF_STRESS - REF_CALM);
   let gamma = (f.uncertain ? GAMMA : SYNC_GAMMA) * (1 + 1.5 * f.stress) / clip(1 + f.trend, 0.7, 1.3);
   gamma *= clip((f.ratio / 1.65) ** (0.75 * f.stress), 0.6, 1.5);
@@ -73,10 +73,10 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
     const variance = i === 2 || i === 5 ? f.risk[i] * JS_MULT : f.risk[i];
     v[i] = gamma * (variance * (variance / 0.000025) ** 0.15);
   }
-  const horizon = (isInit ? 432 : 192) * clip((22 - dayFloat) / 5, 0.3, 1);
-  const stressFee = 1 + 0.6 * f.stress;
+  const horizon = (isInit ? 432 : 192) * clip((28 - dayFloat) / 8, 0.25, 1);
+  const stressFee = 1 + 1.0 * f.stress;
   const fees = new Array(8);
-  for (let i = 0; i < 8; i++) fees[i] = (FEE_MULT * costs[i] / horizon) * stressFee;
+  for (let i = 0; i < 8; i++) fees[i] = (FEE_MULT * costs[i] / horizon) * stressFee * clip((costs[i] / costEwma[i]) ** 1.5, 1, 5);
   const beta = f.beta;
   const a = new Array(8);
   for (let i = 0; i < 8; i++) a[i] = (1 - refW) * f.mu[i] + refW * v[i] * d[i];
@@ -100,6 +100,7 @@ function objective(f, d, costs, prev, direction, isInit, dayFloat) {
 export function createExecution() {
   const prev = new Array(8).fill(0);
   const direction = prev.slice();
+  const costEwma = new Array(8).fill(0);
   const out = prev.slice();
   let calls = 0;
   let startT = 0;
@@ -108,13 +109,14 @@ export function createExecution() {
     if (isInit) startT = hourT;
     const dayFloat = (hourT - startT) / DAY_MS;
     const d = SYMBOLS.map(s => reference[s] || 0);
-    const target = constrained(objective(f, d, costs, prev, direction, isInit, dayFloat));
+    for (let i = 0; i < 8; i++) costEwma[i] = costEwma[i] === 0 ? costs[i] : costEwma[i] + 0.06 * (costs[i] - costEwma[i]);
+    const target = constrained(objective(f, d, costs, prev, direction, isInit, dayFloat, costEwma));
     const isEdgeEntry = !f.isMid && f.edge < 0;
     const step = isInit ? STEP_INIT : (isEdgeEntry ? 1.0 : STEP_DAY);
     const trade = new Array(8);
     for (let i = 0; i < 8; i++) {
       const delta = target[i] - prev[i];
-      if (!isInit && Math.abs(delta) < BAND * costs[i]) trade[i] = prev[i];
+      if (!isInit && Math.abs(delta) < BAND * costs[i] * clip(costs[i] / costEwma[i], 1, 4)) trade[i] = prev[i];
       else trade[i] = prev[i] + step * delta;
     }
     const scale = 1 / Math.max(1, gross(trade));
