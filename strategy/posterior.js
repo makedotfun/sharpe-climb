@@ -1,22 +1,15 @@
-// Estimate the drift posterior from the observed prefix, including a conditional stress HMM.
-
 const { abs, exp, log, max, min, sqrt } = Math;
 const PRIOR_GRID = [[0, 0.30], [3, 0.35], [6, 0.25], [10, 0.10]];
-
 export const dot = (a, b) => { let s = 0; for (let i = 0; i < a.length; i++) s += a[i] * b[i]; return s; };
 export const clip = (x, lo, hi) => min(hi, max(lo, x));
 const expand = a => [a[0], a[1], a[4], a[2], a[3], a[4], a[5], a[6]];
-
-// Conditional two-state HMM. The latest observation gets only the forward update.
 function observe(h, b) {
   const prev = h[h.length - 1], y = b.y;
   let avg = 0, ss = 0;
-  for (let i = 0; i < 7; i++) avg += y[i] / 7;
-  for (let i = 0; i < 7; i++) ss += (y[i] - avg) ** 2;
+  for (let i = 0; i < 7; i++) avg += y[i] / 7; for (let i = 0; i < 7; i++) ss += (y[i] - avg) ** 2;
   b.energy = 0.5 * log(max(1e-9, ss / 6));
   const change = prev ? b.depth - prev.depth : b.gap;
-  const gaps = (prev ? prev.gaps : 0) + +(b.gap !== 0);
-  const abrupt = gaps < 0.18 * (h.length + 1) && abs(change) > 0.087;
+  const gaps = (prev ? prev.gaps : 0) + +(b.gap !== 0); const abrupt = gaps < 0.18 * (h.length + 1) && abs(change) > 0.087;
   b.gaps = gaps;
   b.uncertain = !!(prev && prev.uncertain) || (!b.edge && (b.gap !== 0 || abrupt));
   const step = 0.72 * change + 0.28 * b.gap;
@@ -31,7 +24,6 @@ function observe(h, b) {
   }
   h.push(b);
 }
-
 function forward(b, last, model) {
   const { u0, e0, depth0, season24, contrast } = model;
   const seasonal = season24[b.hour];
@@ -45,21 +37,17 @@ function forward(b, last, model) {
   b.filtered = q * odds / (1 - q + q * odds);
   return b.filtered;
 }
-
 function smooth(h, n, m) {
   const r = m.regime;
-  // With exact jumps, each inter-event interval has a known state after the first jump.
   if (!h[n - 1].uncertain) {
-    let state = 0;
-    for (let t = 0; t < n; t++) if (h[t].edge) { state = +(h[t].edge > 0); break; }
+    let state = 0; for (let t = 0; t < n; t++) if (h[t].edge) { state = +(h[t].edge > 0); break; }
     for (let t = 0; t < n; t++) {
       if (h[t].edge) state = +(h[t].edge < 0);
       r[t] = state;
     }
     return;
   }
-  let p = 0.18;
-  for (let t = 0; t < n; t++) p = forward(h[t], p, m);
+  let p = 0.18; for (let t = 0; t < n; t++) p = forward(h[t], p, m);
   r[n - 1] = p;
   for (let t = n - 2; t >= 0; t--) {
     const next = h[t + 1], a = h[t].filtered, q = next.pred;
@@ -68,7 +56,6 @@ function smooth(h, n, m) {
     r[t] = p = clip(p, 0, 1);
   }
 }
-
 function levels(h, n, m) {
   const { regime, raw24, freq24, season24 } = m;
   let u = 0, e = 0, d = 0, cnt = 0, total = 0, weight = 0;
@@ -86,7 +73,6 @@ function levels(h, n, m) {
   m.contrast = clip((total - weight * m.u0 + 8.4) / (weight + 15), 0.31, 0.82);
   for (let i = 0; i < 24; i++) season24[i] = clip((raw24[i] - freq24[i] * m.u0) / (4 + freq24[i]), -0.24, 0.24);
 }
-
 function computeObservations(h, n, regime, m) {
   const { season24, cum, trend, vol } = m;
   if (!m.ready) {
@@ -109,11 +95,9 @@ function computeObservations(h, n, regime, m) {
   }
   return exp(m.contrast);
 }
-
 function computeCovariance(h, n, buf) {
   const { vol, second, limit, yClip, cov } = buf;
-  second.fill(0);
-  cov.fill(0);
+  second.fill(0); cov.fill(0);
   let m = 0;
   for (let t = 0; t < n; t++) {
     if (!h[t].ok) continue;
@@ -134,7 +118,6 @@ function computeCovariance(h, n, buf) {
   }
   for (let i = 0; i < 7; i++) for (let j = 0; j < i; j++) cov[j * 7 + i] = cov[i * 7 + j];
 }
-
 function fitFactorModel(buf) {
   const { cov, b, nextB, id, beta, axis, risk } = buf;
   for (let i = 0; i < 7; i++) {
@@ -154,8 +137,7 @@ function fitFactorModel(buf) {
     }
     b.set(nextB);
   }
-  let bSum = 0, norm = 0;
-  for (let i = 0; i < 7; i++) bSum += b[i];
+  let bSum = 0, norm = 0; for (let i = 0; i < 7; i++) bSum += b[i];
   const mv = bSum / 7;
   for (let i = 0; i < 7; i++) {
     const cii = cov[i * 7 + i];
@@ -168,8 +150,6 @@ function fitFactorModel(buf) {
   }
   return { mv, norm };
 }
-
-// Refine the precision-weighted market return once, then project robust residuals in-place.
 function projectInnovation(y, invVol, id, axis, norm, z) {
   let market = 0;
   for (let i = 0; i < 7; i++) {
@@ -193,11 +173,9 @@ function projectInnovation(y, invVol, id, axis, norm, z) {
   const corr = residual / norm;
   for (let i = 0; i < 7; i++) z[i] -= corr * axis[i];
 }
-
 function posteriorMean(sum, square, mass, scale, id) {
   const invSc = 1 / sqrt(max(scale, 1e-10));
-  const h = new Float64Array(7);
-  let energy = 0;
+  const h = new Float64Array(7); let energy = 0;
   for (let i = 0; i < 7; i++) { h[i] = sum[i] * invSc; energy += h[i] * h[i]; }
   const n = (mass * mass) / max(1e-10, square);
   let denom = 0, numer = 0;
@@ -209,9 +187,8 @@ function posteriorMean(sum, square, mass, scale, id) {
     numer += pPost * shrink;
   }
   const mult = (numer / denom) / sqrt(max(1, n));
-  return expand(Array.from(h, (x, i) => x * id[i] * mult));
+  return { mu: expand(Array.from(h, (x, i) => x * id[i] * mult)), logEv: log(max(denom, 1e-300)) };
 }
-
 function spreadPull(h, n) {
   let spSum = 0;
   for (let t = 0; t < n; t++) spSum += h[t].spread;
@@ -225,14 +202,14 @@ function spreadPull(h, n) {
   const score = (-yd * sqrt(n - 1)) / sqrt(1e-12 + yy * dd);
   return theta * (center - h[n - 1].spread) * clip((score - 1.5) / 1.4, 0, 1);
 }
-
 function fitPrefix(h, n, regime, buf) {
   const ratio = computeObservations(h, n, regime, buf);
   computeCovariance(h, n, buf);
   const { mv, norm } = fitFactorModel(buf);
   const { vol, trend, id, beta, axis, risk, z, recSum, cov, yClip } = buf;
   recSum.fill(0);
-  // Fit a robust relative drift after removing the common market component.
+  const rows = { z: new Float64Array(n * 7), w: new Float64Array(n), invV: new Float64Array(n),
+    disc: new Float64Array(n), energy: new Float64Array(n), ok: new Uint8Array(n) };
   let sx = 0, sx2 = 0, sw = 0, sm = 0, sm2 = 0, smx = 0, rSq = 0, rSc = 0, rM = 0;
   for (let t = 0; t < n; t++) {
     if (!h[t].ok) continue;
@@ -240,10 +217,12 @@ function fitPrefix(h, n, regime, buf) {
     for (let i = 0; i < 7; i++) yClip[i] = yt[i] + v2 * cov[i * 7 + i];
     projectInnovation(yClip, invV, id, axis, norm, z);
     const energy = dot(z, z) / 6;
-    const disc = 1 - 0.7 * regime[t], age = n - 1 - t;
+    const disc = 1 - regime[t], age = n - 1 - t;
     const taper = max(0.05, 1 - 0.4 * exp(-age / 36));
-    const w = disc * invV * clip(1 + 6 * trend[t], 0.35, 1.7) * exp(-0.002 * age) * taper;
+    const w = disc * invV * clip(1 + 6 * trend[t], 0.35, 1.7) * exp(-0.0005 * age) * taper;
     for (let i = 0; i < 7; i++) recSum[i] += w * z[i];
+    rows.ok[t] = 1; rows.w[t] = w; rows.invV[t] = invV; rows.disc[t] = disc; rows.energy[t] = energy;
+    for (let i = 0; i < 7; i++) rows.z[t * 7 + i] = z[i];
     if (t > 0) {
       const d = h[t].spread - h[t - 1].spread, y = h[t].y;
       const market = (y[0] + y[1] + y[2] + y[3] + y[5] + y[6]) / 6;
@@ -254,29 +233,48 @@ function fitPrefix(h, n, regime, buf) {
     }
     rSq += w * w; rSc += w * w * energy; rM += w * invV * disc;
   }
-  const mu = posteriorMean(recSum, rSq, rM, rSc, id);
-  const tilt = 0.05 * spreadPull(h, n);
-  mu[2] += tilt;
-  mu[5] -= tilt;
+  const seg = (from, to) => {
+    const sum = new Float64Array(7);
+    let sq = 0, sc = 0, mass = 0;
+    for (let t = from; t < to; t++) {
+      if (!rows.ok[t]) continue;
+      const w = rows.w[t];
+      for (let i = 0; i < 7; i++) sum[i] += w * rows.z[t * 7 + i];
+      sq += w * w; sc += w * w * rows.energy[t]; mass += w * rows.invV[t] * rows.disc[t];
+    }
+    return posteriorMean(sum, sq, mass, sc, id);
+  };
+  const models = [{ prior: 0.5, ...posteriorMean(recSum, rSq, rM, rSc, id) }];
+  for (const back of [84, 168, 252, 336]) {
+    if (n - back < 120) continue;
+    const pre = seg(0, n - back), post = seg(n - back, n);
+    models.push({ prior: 0.125, mu: post.mu, logEv: pre.logEv + post.logEv });
+  }
+  const top = max(...models.map(m2 => log(m2.prior) + m2.logEv));
+  const mu = new Array(8).fill(0); let tot = 0;
+  for (const m2 of models) {
+    const wt = exp(log(m2.prior) + m2.logEv - top); tot += wt;
+    for (let i = 0; i < 8; i++) mu[i] += wt * m2.mu[i];
+  }
+  const beta8 = expand(beta), proj = dot(mu, beta8) / (tot * dot(beta8, beta8));
+  for (let i = 0; i < 8; i++) mu[i] = mu[i] / tot - 0.5 * proj * beta8[i];
+  const tilt = 0.05 * spreadPull(h, n); mu[2] += tilt; mu[5] -= tilt;
   return {
     pair: (sx - sm * smx / (sm2 + 0.001)) / max(1, sw), pairScale: sqrt(sx2 + 1e-9) / max(1, sw),
     mu, mv, beta: expand(beta), risk: expand(risk),
     trend: trend[n - 1], stress: regime[n - 1], ratio,
   };
 }
-
 function createBuffers(cap = 1024) {
   return {
-    cap, regime: new Float64Array(cap), cum: new Float64Array(cap + 1),
-    trend: new Float64Array(cap), vol: new Float64Array(cap),
+    cap, regime: new Float64Array(cap), cum: new Float64Array(cap + 1), trend: new Float64Array(cap), vol: new Float64Array(cap),
     raw24: new Float64Array(24), freq24: new Float64Array(24), season24: new Float64Array(24),
-    second: new Float64Array(7), limit: new Float64Array(7), yClip: new Float64Array(7),
-    cov: new Float64Array(49), b: new Float64Array(7), nextB: new Float64Array(7),
-    id: new Float64Array(7), beta: new Float64Array(7), axis: new Float64Array(7),
-    risk: new Float64Array(7), z: new Float64Array(7), recSum: new Float64Array(7),
+    second: new Float64Array(7), limit: new Float64Array(7), yClip: new Float64Array(7), cov: new Float64Array(49),
+    b: new Float64Array(7), nextB: new Float64Array(7),
+    id: new Float64Array(7), beta: new Float64Array(7), axis: new Float64Array(7), risk: new Float64Array(7),
+    z: new Float64Array(7), recSum: new Float64Array(7),
   };
 }
-
 export function createEstimator() {
   const m = createBuffers(), h = [];
   let last = 0, alarm = false, next = 0;

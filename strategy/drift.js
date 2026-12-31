@@ -207,7 +207,7 @@ export function driftAlpha(st, conf) {
   if (st.spN >= 72) {
     const spT = st.spPnl / Math.sqrt(Math.max(st.spVar, 1e-12));
     const spGate = Math.max(0, Math.min(1.8, 0.6 * (spT - 0.5)));
-    if (spGate > 0) mu[IDX_JITO] += (SP_TILT * spGate * -(st.spPrev - st.emaSp)) / SP_HL;
+    if (spGate > 0) { const pd = (SP_TILT * spGate * -(st.spPrev - st.emaSp)) / SP_HL; mu[IDX_JITO] += 0.5 * pd; mu[IDX_SOL] -= 0.5 * pd; }
   }
   const mktSd = meanSlowSd(st);
   const denom = Math.max(1e-7, S0_COEF * mktSd);

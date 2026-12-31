@@ -145,7 +145,7 @@ function fitLevels(s) {
   for (let i = 0; i < M; i++) {
     const usual = exp(scale) * OWN_USUAL[i] ** 2, u = 1 / (OWN_SPREAD * usual) ** 2, a = 1 / (noise * residual[i] ** 2);
     const c = 1 / (q[i] ** 2 * (1 / bottom + (BETA_ERROR / beta[i]) ** 2) + 1e-4 * p[i] ** 2);
-    own[i] = max(0.2 * usual, (u * usual + a * residual[i] + c * (p[i] - multiple * q[i])) / (u + a + c));
+    own[i] = max(0.2 * usual, 0.5 * residual[i], (u * usual + a * residual[i] + c * (p[i] - multiple * q[i])) / (u + a + c));
   }
   s.market *= multiple ** 0.8;
 }

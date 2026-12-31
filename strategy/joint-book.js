@@ -3,6 +3,7 @@
 // with their phases, JITOSOL's way back to SOL). Both go into one mean-variance problem, so costs, the gross limit and the
 // hedge are settled once, on the result.
 import { driftAhead } from './drift-phases.js';
+import { fairValueMove } from './fairvalue.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
@@ -74,9 +75,15 @@ function bestBook(problem) {
 }
 
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
-function forecast(vol) {
+function forecast(vol, stressed) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  const revert = fairValueMove(vol);
+  const fvW = stressed ? 2 : 1;
+  for (let i = 0; i < M; i++) drift[i] += fvW * revert[i];
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
+  let mktDrift = 0;
+  for (let i = 0; i < M; i++) mktDrift += drift[i] / Math.max(0.2, vol.beta[i]) / M;
+  for (let i = 0; i < M; i++) drift[i] += 0.5 * vol.beta[i] * mktDrift;
   return { drift, link: pair.link };
 }
 
@@ -105,7 +112,7 @@ export function createJointBook() {
 
   function target(costs, reference) {
     vol.fit();
-    const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
+    const view = outlook(vol, forecast(vol, stressed), stressed), implied = impliedReturns(reference, view);
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
@@ -131,7 +138,7 @@ export function createJointBook() {
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
         stressed = now;
         const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) held = next;
+        if (next.every(Number.isFinite)) { const g = held.reduce((s, x) => s + Math.abs(x), 0); held = g < 0.1 ? next : next.map((x, i) => (Math.abs(x - held[i]) < 1.5 * costs[i] && Math.sign(x) === Math.sign(held[i])) ? held[i] : x); }
       }
       return held;
     },
