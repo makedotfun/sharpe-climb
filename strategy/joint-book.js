@@ -23,9 +23,9 @@ const LONG_RUN = 0.75; // weight of the long-run variance against the current on
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
-const FILL_NOISE = 11 / 72;
+const FILL_NOISE = 0.3;
 const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model's market level
-const OWN_VARIANCE = 1.38 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
+const OWN_VARIANCE = 1.7; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
 
