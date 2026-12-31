@@ -4,6 +4,7 @@
 // hedge are settled once, on the result.
 import { driftAhead } from './drift-phases.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
+import { marketForecast } from './market-forecast.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
 
@@ -13,7 +14,7 @@ const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
+const REFERENCE = 82.5; // weight on the reference book in the joint objective
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
@@ -76,6 +77,8 @@ function bestBook(problem) {
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
+  const market = marketForecast(vol);
+  for (let i = 0; i < M; i++) drift[i] += 0.5 * vol.beta[i] * market;
   drift[JITOSOL] += pair.weight * (drift[SOL] - drift[JITOSOL]) + pair.move;
   return { drift, link: pair.link };
 }
