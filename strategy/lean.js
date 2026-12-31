@@ -14,10 +14,10 @@ const WINDOW = 504; // scored hours
 const HORIZON = 15; // hours over which a trade has to earn its cost, fewer at the end of the window
 const WHOLE = 60; // aversion to the variance of an hour of the whole book
 const APART = 30; // and of the distance from the answer before
-const RATE = 0.00325; // hourly return asked of a unit of distance, per unit of the mean distance so far
+const RATE = 0.0026; // hourly return asked of a unit of distance, per unit of the mean distance so far
 const USUAL = 0.08; // the mean distance a path starts from
 const USUAL_HOURS = 200; // hours that it counts for
-const FARTHEST = 0.4; // largest distance from the answer before, summed over the symbols
+const FARTHEST = 0.5; // largest distance from the answer before, summed over the symbols
 
 /** `observe` takes a closed hour, `decide` the answer to it and what a trade costs by symbol; it returns the answer moved. */
 export function createLean() {

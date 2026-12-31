@@ -21,11 +21,11 @@ const SHOWN = 0.4; // correlation of a drift with the depth of its pool
 const DEPTH_SPREAD = 0.15; // of a log depth around its middle
 const TOGETHER = 0.1; // a jump of all pools at once says nothing about one symbol, but starts or ends a time of stress
 const ALIKE = 0.002; // how closely six of the jumps agree then
-const LONG_RUN = 0.75; // weight of the long-run variance against the present one in the variance ahead
+const LONG_RUN = 0.36; // weight of the long-run variance against the present one in the variance ahead
 const LASTING = 0.75; // share of a wide level's excess that lasts over the coming hours
 const FIRST_STEP = 11 / 72; // share of an hour's variance before its fills, which no other symbol hedges
 const MARKET_AHEAD = 1.13 - FIRST_STEP; // variance with jumps, per unit of the model's market level
-const OWN_AHEAD = 1.38 - FIRST_STEP / 3; // and of an own level
+const OWN_AHEAD = 1.72 - FIRST_STEP / 3; // and of an own level
 
 const middleOf = (x) => [...x].sort((a, b) => a - b).slice(M / 2 - 1, M / 2 + 1).reduce((sum, y) => sum + 0.5 * y, 0);
 

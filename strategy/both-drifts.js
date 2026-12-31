@@ -18,7 +18,7 @@ const TRUST = 0.5; // weight of the returns for which the finished answer would 
 const CURRENT = 0.35; // weight of the drifts of flow.js
 const OWN = 0.55; // and of those of own-drift.js
 const HOLD = 15; // hours over which a trade has to earn its cost
-const AWAY = 0.00023; // hourly return asked of a unit of distance from the answer
+const AWAY = 0.00018; // hourly return asked of a unit of distance from the answer
 const LEAN = 0.45; // how far the answer goes towards the book
 
 /** `observe` takes a closed hour, `decide` the answer to it, the covariance and what a trade costs; it returns the answer moved. */
