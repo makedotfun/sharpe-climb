@@ -11,6 +11,7 @@ This change lowers the weight the joint optimizer puts on the reference book, sh
 | `strategy/joint-book.js` | `EVERY` | 12 | 6 |
 | `strategy/joint-book.js` | `HOLD` | 67 | 80 |
 | `strategy/joint-book.js` | `OWN_VARIANCE` | 1.38 | 1.6 |
+| strategy/joint-book.js | GROSS_BONUS | 4.1e-5 | 6.5e-5 |
 | `strategy/drift-phases.js` | `NO_DRIFT` | 0.25 | 0.35 |
 
 `FORECAST_W` is applied in the joint-book outlook: `mu` uses `FORECAST_W * x` for the drift forecast instead of the raw forecast `x`.
