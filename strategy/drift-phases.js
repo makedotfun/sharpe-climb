@@ -27,7 +27,7 @@ const FADING = 0.0005; // per hour: what an old hour still says about the drift 
 
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
 // its move beyond k * SOL, whose shock is its own; score and information are then carried back to both drifts.
-function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
+function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }, uncertainty) {
   const row = t * M, k = link * sqrt(iv[row + JITOSOL] / iv[row + SOL]), keep = exp(-FADING * (n - 1 - t));
   const y = r.slice(row, row + M), v = iv.slice(row, row + M), b = beta.slice(), w = new Float64Array(M).fill(1);
   y[JITOSOL] -= k * y[SOL];
@@ -45,6 +45,8 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
   }
   let den = MARKET_INFORMATION / mv[t];
   for (let i = 0; i < M; i++) { p[i] = INFORMATION * b[i] / v[i]; den += p[i] * b[i]; }
+  // Limit the extra correction to 30% of the original robust score.
+  for (let i = 0; i < M; i++) g[i] *= 1 - 0.30 * uncertainty[row + i];
   g[SOL] -= k * g[JITOSOL];
   p[SOL] -= k * p[JITOSOL];
   const unit = own.map((x) => sqrt(keep * x / YEAR)), j = INFORMATION / v[JITOSOL];
@@ -56,8 +58,45 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
   }
 }
 
+// Infer whether an unusually large residual was a burst of noise. Volatility often
+// persists beyond the move. Only bars in the already closed prefix enter this pass.
+function readShockScale({ n, iv, mv, beta, r, v, ok }) {
+  const trail = new Float64Array(n * M), tail = new Float64Array(M);
+  // Decay over roughly eight hours, like the idiosyncratic variance filter.
+  const shock = new Float64Array(M);
+  for (let t = n - 1; t >= 0; t--) {
+    const row = t * M;
+    let sum = 0, precision = 1 / mv[t];
+    for (let i = 0; i < M; i++) {
+      const p = beta[i] / iv[row + i];
+      sum += p * r[row + i];
+      precision += p * beta[i];
+    }
+    let mean = 0;
+    for (let i = 0; i < M; i++) {
+      const ix = row + i, b = beta[i], variance = iv[ix];
+      const e = r[ix] - b * sum / precision;
+      const z2 = (e * e + b * b / precision) / variance;
+      const total = variance + b * b * mv[t];
+      const range = v[ix] / total;
+      const share = variance / total;
+      const ret = (NU + 1) * z2 / (NU + z2) - 1;
+      const width = Math.min(4, range) - 0.9;
+      shock[i] = ok[t] ? ret + share * width * 2 : 0;
+      mean += shock[i] / M;
+    }
+    for (let i = 0; i < M; i++) {
+      // Store before updating so a move cannot amplify its own penalty.
+      trail[row + i] = Math.tanh(0.25 * tail[i]);
+      tail[i] = 0.875 * tail[i] + shock[i] - mean;
+    }
+  }
+  return trail;
+}
+
 // Scores and information of the drifts and the bars' log odds of a trend, summed over blocks inside or outside stress.
 function readBlocks(vol, link) {
+  const uncertainty = readShockScale(vol);
   const { n, ok, stress, odds } = vol, blocks = [];
   let block = null;
   for (let t = 0; t < n; t++) {
@@ -67,7 +106,7 @@ function readBlocks(vol, link) {
     }
     block.hours++;
     block.odds += odds[t];
-    if (ok[t]) addHour(vol, t, link, block);
+    if (ok[t]) addHour(vol, t, link, block, uncertainty);
   }
   return blocks;
 }

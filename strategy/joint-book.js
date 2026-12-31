@@ -13,8 +13,8 @@ const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const REFERENCE = 35; // baseline weight on the reference portfolio at the midpoint of the transition
+const HOLD = 67; // base horizon in hours for covering transaction costs
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
@@ -106,11 +106,17 @@ export function createJointBook() {
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    // Let the direct drift forecast carry more weight once it has a longer history.
+    // The direct signal is less reliable under stress. Shorten the effective
+    // horizon as the forecast matures to avoid paying for small revisions.
+    const maturity = Math.tanh((elapsed - WARMUP) / (0.75 * WARMUP));
+    const anchor = REFERENCE * Math.exp(-0.7 * maturity);
+    const strength = stressed ? 0.2 : 1;
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + anchor;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
-    const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    const hold = HOLD * (1 - 0.32 * maturity) * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      mu: view.mu.map((x, i) => strength * x + anchor * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
