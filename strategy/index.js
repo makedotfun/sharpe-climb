@@ -227,7 +227,30 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   return quantiseWeights(holder.curBook);
 }
 
+// Keep the model portfolio separate from the orders actually sent. Pull its gross
+// exposure partway toward a stable budget without magnifying very small books.
+function createRebalancer() {
+  const grossBudget = 0.8;
+  const minGross = 0.35;
+  const tradeBand = 0.018;
+  let previous = null;
+  return (model) => {
+    const gross = model.reduce((sum, x) => sum + Math.abs(x), 0);
+    const scale = Math.sqrt(grossBudget / Math.max(minGross, gross));
+    const target = model.map((x, i) => {
+      const next = x * scale;
+      const held = previous?.[SYMBOLS[i]] ?? 0;
+      // Open the initial book fully. After that, accumulate small changes
+      // relative to the last submitted weight to avoid repeated spread costs.
+      return previous && Math.abs(next - held) < tradeBand ? held : next;
+    });
+    previous = quantiseWeights(target);
+    return { ...previous };
+  };
+}
+
 export function createStrategy() {
+  const rebalance = createRebalancer();
   const joint = createJointBook();
   const estimate = createForecast(joint);
   const execute = createExecution();
@@ -265,7 +288,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return final ? rebalance(final) : { ...book };
     },
   };
 }
