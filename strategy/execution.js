@@ -2,16 +2,17 @@
 import { SYMBOLS } from './universe.js';
 import { clip, dot } from './posterior.js';
 
-const REF_CALM = 0.57;
+const REF_CALM = 0.65;
 const REF_STRESS = 0.38;
 const GAMMA = 26.5;
-const SYNC_GAMMA = 22.5;
+const SYNC_GAMMA = 8;
 const JS_MULT = 1.35;
 const FEE_MULT = 1.25;
 const BAND = 1.4;
 const STEP_DAY = 0.88;
 const STEP_INIT = 0.8;
 const HEAD_ANCHOR = 0.2;
+const GROSS_SCALE = 1.2; // hold a fuller book: mean gross must clear the desk floor with margin
 const DAY_MS = 86400000;
 
 const gross = w => {
@@ -120,7 +121,7 @@ export function createExecution() {
     const scale = 1 / Math.max(1, gross(trade));
     for (let i = 0; i < 8; i++) {
       prev[i] = trade[i] * scale;
-      out[i] = (1 - HEAD_ANCHOR) * prev[i] + HEAD_ANCHOR * (rawHead[SYMBOLS[i]] || 0);
+      out[i] = GROSS_SCALE * ((1 - HEAD_ANCHOR) * prev[i] + HEAD_ANCHOR * (rawHead[SYMBOLS[i]] || 0));
     }
     calls++;
     return out;
