@@ -9,7 +9,7 @@ import { SYMBOLS } from './universe.js';
 
 const { abs, exp, log, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
-const KEEP = exp(-1 / 36); // of a current over one hour
+const KEEP = exp(-1 / 48); // of a current over one hour
 const BETA = [0.54, 1.49, 0.85, 1.14, 1.2, 0.86, 0.69, 1.23];
 const USUAL = [0.24, 0.42, 0.16, 0.42, 0.47, 0.15, 0.18, 0.35].map((x) => (x * x) / 8760); // own variance of an hour
 const MARKET = (0.7 * 0.7) / 8760;
