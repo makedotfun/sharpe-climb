@@ -27,31 +27,42 @@ const FADING = 0.0005; // per hour: what an old hour still says about the drift 
 
 // Adds one hour. The market move is taken out with its own uncertainty, Student weights tame the tails. JITOSOL is read as
 // its move beyond k * SOL, whose shock is its own; score and information are then carried back to both drifts.
-function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
+function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }, { y, v, b, w, g, p, unit }) {
   const row = t * M, k = link * sqrt(iv[row + JITOSOL] / iv[row + SOL]), keep = exp(-FADING * (n - 1 - t));
-  const y = r.slice(row, row + M), v = iv.slice(row, row + M), b = beta.slice(), w = new Float64Array(M).fill(1);
+  const root = sqrt(keep), prior = 1 / mv[t];
+  for (let i = 0; i < M; i++) {
+    y[i] = r[row + i];
+    v[i] = iv[row + i];
+    b[i] = beta[i];
+    w[i] = 1;
+    unit[i] = sqrt(keep * own[i] / YEAR);
+  }
   y[JITOSOL] -= k * y[SOL];
   b[JITOSOL] -= k * b[SOL];
   v[JITOSOL] *= 1 - link * link;
-  const g = new Float64Array(M), p = new Float64Array(M);
   for (let round = 0; round < 3; round++) {
-    let num = 0, den = 1 / mv[t];
-    for (let i = 0; i < M; i++) { num += w[i] * b[i] / v[i] * y[i]; den += w[i] * b[i] / v[i] * b[i]; }
+    let num = 0, den = prior;
+    for (let i = 0; i < M; i++) {
+      const weight = w[i] * b[i] / v[i];
+      num += weight * y[i];
+      den += weight * b[i];
+    }
     for (let i = 0; i < M; i++) {
       const e = y[i] - b[i] * num / den;
       w[i] = (NU + 1) / (NU + e * e / v[i]);
-      g[i] = w[i] * e / v[i];
+      if (round === 2) g[i] = w[i] * e / v[i];
     }
   }
   let den = MARKET_INFORMATION / mv[t];
   for (let i = 0; i < M; i++) { p[i] = INFORMATION * b[i] / v[i]; den += p[i] * b[i]; }
   g[SOL] -= k * g[JITOSOL];
   p[SOL] -= k * p[JITOSOL];
-  const unit = own.map((x) => sqrt(keep * x / YEAR)), j = INFORMATION / v[JITOSOL];
+  const j = INFORMATION / v[JITOSOL];
   for (let i = 0, c = 0; i < M; i++) {
-    score[i] += sqrt(keep) * unit[i] * g[i];
-    for (let l = 0; l <= i; l++, c++) info[c] -= unit[i] * unit[l] * p[i] * p[l] / den;
-    info[c - 1] += unit[i] * unit[i] * (INFORMATION / v[i] + (i === SOL ? k * k * j : 0));
+    const u = unit[i], pi = p[i];
+    score[i] += root * u * g[i];
+    for (let l = 0; l <= i; l++, c++) info[c] -= u * unit[l] * pi * p[l] / den;
+    info[c - 1] += u * u * (INFORMATION / v[i] + (i === SOL ? k * k * j : 0));
     if (i === SOL) info[c - 1 - SOL + JITOSOL] -= unit[JITOSOL] * unit[SOL] * k * j;
   }
 }
@@ -59,6 +70,8 @@ function addHour({ n, r, iv, mv, beta, own }, t, link, { score, info }) {
 // Scores and information of the drifts and the bars' log odds of a trend, summed over blocks inside or outside stress.
 function readBlocks(vol, link) {
   const { n, ok, stress, odds } = vol, blocks = [];
+  const scratch = { y: new Float64Array(M), v: new Float64Array(M), b: new Float64Array(M), w: new Float64Array(M),
+    g: new Float64Array(M), p: new Float64Array(M), unit: new Float64Array(M) };
   let block = null;
   for (let t = 0; t < n; t++) {
     if (!block || block.stressed !== stress[t] || block.hours === BLOCK) {
@@ -67,7 +80,7 @@ function readBlocks(vol, link) {
     }
     block.hours++;
     block.odds += odds[t];
-    if (ok[t]) addHour(vol, t, link, block);
+    if (ok[t]) addHour(vol, t, link, block, scratch);
   }
   return blocks;
 }

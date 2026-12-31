@@ -8,7 +8,7 @@ const GAMMA = 26.5;
 const SYNC_GAMMA = 22.5;
 const JS_MULT = 1.35;
 const FEE_MULT = 1.25;
-const BAND = 1.4;
+const BAND = 3.6675;
 const STEP_DAY = 0.88;
 const STEP_INIT = 0.8;
 const HEAD_ANCHOR = 0.2;
@@ -114,7 +114,9 @@ export function createExecution() {
     const trade = new Array(8);
     for (let i = 0; i < 8; i++) {
       const delta = target[i] - prev[i];
-      if (!isInit && Math.abs(delta) < BAND * costs[i]) trade[i] = prev[i];
+      const reducing = Math.abs(target[i]) < Math.abs(prev[i]) || target[i] * prev[i] < 0;
+      const threshold = BAND * costs[i] * (reducing ? 0.78 : 1.0);
+      if (!isInit && Math.abs(delta) < threshold) trade[i] = prev[i];
       else trade[i] = prev[i] + step * delta;
     }
     const scale = 1 / Math.max(1, gross(trade));

@@ -11,13 +11,18 @@ const { abs, cbrt, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
-const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const COST_SLACK = 0.833984375; // extra fraction of each trading cost allowed before a new solve
+const AVERSION = 15; // risk aversion per unit of hourly variance
+const REFERENCE = 68.75; // the same for the reference book, which keeps the result closer to it than an even share would
+const REF_CONF_MIN = 0.85; // reference multiplier at the highest drift confidence
+const REF_CONF_MAX = 1.15; // reference multiplier at the lowest drift confidence
+const REF_CONF_EMA = 0.140625; // weight of the new valid multiplier at each joint solve
+const DRIFT_CONF_MIN = 0.25;
+const DRIFT_CONF_MAX = 1.44;
+const HOLD = 55; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
-const STRESS_HOLD = 0.28;
-const STRESS_AVERSION = 1.3;
+const STRESS_HOLD = 0.168;
+const STRESS_AVERSION = 1.45;
 const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
@@ -73,6 +78,23 @@ function bestBook(problem) {
   return bookAt(high, problem);
 }
 
+// At held, a single gross-cap multiplier must cover every leg's no-trade interval.
+// An empty leg may open either way. With spare gross the multiplier must be zero.
+function needsSolve({ mu, v, k, held, beta, factor, cross }) {
+  const charge = factor * exposure(held, beta);
+  let lower = 0, upper = grossOf(held) < 1 ? 0 : Infinity;
+  for (let i = 0; i < M; i++) {
+    const shared = i === JITOSOL ? cross * held[SOL] : i === SOL ? cross * held[JITOSOL] : 0;
+    const gain = mu[i] - v[i] * held[i] - charge * beta[i] - shared;
+    const marginal = GROSS_BONUS + (held[i] === 0 ? abs(gain) : Math.sign(held[i]) * gain);
+    const band = (1 + COST_SLACK) * k[i];
+    lower = max(lower, marginal - band);
+    if (held[i] !== 0) upper = min(upper, marginal + band);
+    if (lower > upper) return true;
+  }
+  return false;
+}
+
 // Expected log returns per hour over the coming days, and how much of their own shocks JITOSOL and SOL share.
 function forecast(vol) {
   const pair = readPair(vol), drift = driftAhead(vol, pair.link);
@@ -98,21 +120,56 @@ function impliedReturns(book, { beta, market, idio, shared }) {
   return mu;
 }
 
+function referenceFactor(confidence) {
+  if (!Number.isFinite(confidence) || confidence < DRIFT_CONF_MIN || confidence > DRIFT_CONF_MAX) return null;
+  const high = confidence >= 1;
+  const progress = high ? (confidence - 1) / (DRIFT_CONF_MAX - 1) : (1 - confidence) / (1 - DRIFT_CONF_MIN);
+  const smooth = progress * progress * (3 - 2 * progress);
+  return 1 + ((high ? REF_CONF_MIN : REF_CONF_MAX) - 1) * smooth;
+}
+
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
-export function createJointBook() {
+export function createJointBook(readDriftConfidence = () => 1) {
   const vol = createVolatility(), variance = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  let smoothedReferenceFactor = null;
+  let preview = null;
 
-  function target(costs, reference) {
-    vol.fit();
-    const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+  // Each accepted push advances n. After the prefix fills, only a committed fit
+  // can change the model. Keep hourly book, confidence and costs out of this cache.
+  function previewOutlook() {
+    if (preview === null || preview.trial.n !== vol.n) {
+      const trial = vol.previewFit();
+      preview = { trial, view: outlook(trial, forecast(trial), stressed) };
+    }
+    return preview;
+  }
+
+  function target(costs, reference, force) {
+    const { trial, view } = previewOutlook(), implied = impliedReturns(reference, view);
+    const rawFactor = referenceFactor(readDriftConfidence());
+    let nextFactor = smoothedReferenceFactor;
+    if (rawFactor !== null) {
+      nextFactor = smoothedReferenceFactor === null
+        ? rawFactor
+        : smoothedReferenceFactor + REF_CONF_EMA * (rawFactor - smoothedReferenceFactor);
+    }
+    const effectiveReference = REFERENCE * (nextFactor ?? 1);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + effectiveReference;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
-    return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+    const problem = {
+      mu: view.mu.map((signal, index) => signal + effectiveReference * implied[index]),
+      v: view.idio.map((value) => aversion * value), k: costs.map((cost) => cost / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
-    });
+    };
+    if (!force && !needsSolve(problem)) return held;
+    const next = bestBook(problem);
+    if (!next.every(Number.isFinite)) return held;
+    Object.assign(vol, trial);
+    preview = null;
+    smoothedReferenceFactor = nextFactor;
+    return next;
   }
 
   return {
@@ -124,15 +181,13 @@ export function createJointBook() {
       }
       vol.push(hourOfDay, r, variance, ok, edge);
     },
-    decide(hourOfDay, costs, book) {
+    decide(_hourOfDay, costs, book) {
       if (vol.n < WARMUP - 1) return null;
       const now = vol.stress[vol.n - 1];
       elapsed++;
-      if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
-        stressed = now;
-        const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) held = next;
-      }
+      const force = elapsed === 0 || now !== stressed;
+      stressed = now;
+      held = target(costs, SYMBOLS.map((s) => book[s] || 0), force);
       return held;
     },
   };

@@ -8,7 +8,7 @@ import { SYMBOLS } from './universe.js';
 
 const { cos, exp, log, max, min, sin, sqrt, PI } = Math;
 const M = SYMBOLS.length;
-const HOURS = 2048; // longest prefix kept, twelve weeks
+const HOURS = 268; // longest prefix kept, twelve weeks
 const MARKET = { shock: 0.105, keep: 0.855, square: 1 }; // GARCH weights and the mean of the squared shock
 const OWN = { shock: 0.07, keep: 0.877, square: 1.27 };
 const SHOCK_CAP = 14;
@@ -182,14 +182,24 @@ function fitBetas(s) {
   for (let i = 0; i < M; i++) beta[i] /= mean;
 }
 
-/** State of the model: `push` adds one closed hour, `fit` refits levels, betas, profile and stress on all of them. */
+// All arrays written by fit, including the trend pass. Only beta, own and lift need their previous values.
+function fitBuffers() {
+  return {
+    iv: new Float64Array(HOURS * M), mv: new Float64Array(HOURS), shape: new Float64Array(24),
+    beta: new Float64Array(M), own: new Float64Array(M), hi: new Float64Array(M), z: new Float64Array(M),
+    width: new Float64Array(HOURS), lift: new Float64Array(HOURS), odds: new Float64Array(HOURS),
+  };
+}
+
+/** State of the model: `push` adds one closed hour, `previewFit` refits levels, betas, profile and stress on all of them. */
 export function createVolatility() {
+  const a = fitBuffers(), b = fitBuffers();
+  a.beta.set(BETA_START);
+  a.lift.fill(1);
   const s = {
-    n: 0, hours: 0, zm: 0, hm: 1, market: 0, stressed: STRESS_START, profile: { ...PROFILE_START }, ready: false, edge: 0,
-    r: new Float64Array(HOURS * M), v: new Float64Array(HOURS * M), iv: new Float64Array(HOURS * M), mv: new Float64Array(HOURS),
-    hod: new Uint8Array(HOURS), ok: new Uint8Array(HOURS), stress: new Uint8Array(HOURS), shape: new Float64Array(24),
-    beta: Float64Array.from(BETA_START), own: new Float64Array(M), hi: new Float64Array(M), z: new Float64Array(M),
-    width: new Float64Array(HOURS), lift: new Float64Array(HOURS).fill(1), odds: new Float64Array(HOURS), liftNow: 1,
+    n: 0, hours: 0, zm: 0, hm: 1, market: 0, stressed: STRESS_START, profile: { ...PROFILE_START }, ready: false, edge: 0, liftNow: 1,
+    r: new Float64Array(HOURS * M), v: new Float64Array(HOURS * M),
+    hod: new Uint8Array(HOURS), ok: new Uint8Array(HOURS), stress: new Uint8Array(HOURS), ...a,
   };
   // r: log returns, v: barVariance of every symbol, edge: -1 when the pools just got thin (stress), 1 when they recovered
   s.push = (hod, r, v, ok, edge) => {
@@ -203,11 +213,25 @@ export function createVolatility() {
     if (edge) s.edge = edge;
     s.stress[t] = s.edge < 0 ? 1 : 0;
   };
-  s.fit = () => {
-    const rounds = s.ready ? ROUNDS : FIRST_ROUNDS;
-    if (!s.ready) start(s);
-    for (let k = 0; k < rounds; k++) { filter(s); fitLevels(s); fitBetas(s); readTrendLevel(s); }
-    filter(s);
+  // Only push writes the shared history. The caller consumes the trial synchronously and commits with Object.assign.
+  let trial;
+  s.previewFit = () => {
+    // Same prefix and no commit: neither the observations nor the starting fit have changed.
+    if (trial && trial.n === s.n && trial.beta !== s.beta) return trial;
+    const next = s.beta === a.beta ? b : a;
+    next.beta.set(s.beta);
+    next.own.set(s.own);
+    next.lift.set(s.lift);
+    trial = { ...s, ...next, profile: { ...s.profile } };
+    fit(trial);
+    return trial;
   };
   return s;
+}
+
+function fit(s) {
+  const rounds = s.ready ? ROUNDS : FIRST_ROUNDS;
+  if (!s.ready) start(s);
+  for (let k = 0; k < rounds; k++) { filter(s); fitLevels(s); fitBetas(s); readTrendLevel(s); }
+  filter(s);
 }

@@ -9,13 +9,12 @@ import { createJointBook } from './joint-book.js';
 import { solveL1QP } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
-
 const M = SYMBOLS.length;
 const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
+const ANCHOR_W = 0.99375;
 const ANCHOR_MOM = 0.2;
 const PRIM_MOM = 0.06;
 const MOM_DAMP = 0.55;
@@ -30,7 +29,6 @@ const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
 const RAW_HEAD_W = 0.5;
-
 function estimateCost(symbol, bar) {
   const fee = FEE_BPS[symbol] ?? 4;
   let impact = 0;
@@ -39,7 +37,6 @@ function estimateCost(symbol, bar) {
   }
   return (fee + SLIPPAGE_BPS) / 10000 + impact;
 }
-
 function normaliseBook(srcA, wA, srcB, wB, out) {
   let gross = 0;
   for (let i = 0; i < M; i++) {
@@ -49,7 +46,6 @@ function normaliseBook(srcA, wA, srcB, wB, out) {
   const scale = gross > 1 ? 1 / gross : 1;
   for (let i = 0; i < M; i++) out[i] = Math.trunc(out[i] * scale * GRID) / GRID;
 }
-
 function quantiseWeights(vec) {
   let gross = 0;
   for (let i = 0; i < M; i++) gross += Math.abs(vec[i]);
@@ -61,7 +57,6 @@ function quantiseWeights(vec) {
   }
   return out;
 }
-
 function demeanedLogRet(closes, win) {
   const rets = new Array(M).fill(null);
   let sum = 0;
@@ -81,7 +76,6 @@ function demeanedLogRet(closes, win) {
   }
   return rets;
 }
-
 function computeMomentumBook(closes) {
   const sc = new Array(M).fill(0);
   const d168 = demeanedLogRet(closes, 168);
@@ -95,7 +89,6 @@ function computeMomentumBook(closes) {
   if (gross <= 0) return null;
   return sc.map((x) => x / gross);
 }
-
 function createBaselineSleeve() {
   const closes = Array.from({ length: M }, () => []);
   const drift = createDriftState();
@@ -113,7 +106,6 @@ function createBaselineSleeve() {
   let primQp = new Array(M).fill(0);
   let primWork = new Array(M).fill(0);
   let qpReady = false;
-
   return {
     drift,
     headVec,
@@ -124,7 +116,6 @@ function createBaselineSleeve() {
       }
       updateDriftState(drift, hour, cNow, lp);
       updateAnchorState(anchor, hour, lp, drift.symDepthDev);
-
       let changed = false;
       if (hour.t - lastMomReb >= MOM_REB_MS) {
         const nextMom = computeMomentumBook(closes);
@@ -148,7 +139,6 @@ function createBaselineSleeve() {
         const nextA = solveL1QP(aMu, aCov, costs, anchorQp, ANCHOR_GAMMA / anchorConfidence(anchor), cm, QP_CAP, 0, 0, anchorWork);
         anchorWork = anchorQp;
         anchorQp = nextA;
-
         const conf = driftConfidence(drift);
         const pMu = driftAlpha(drift, conf);
         const pCov = stressCovariance(drift);
@@ -227,12 +217,45 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
   return quantiseWeights(holder.curBook);
 }
 
+// Mark the two shadow books before the daily solve replaces their weights.
+function createFloatingLeadGuard() {
+  const openPnl = new Float64Array(M);
+  const history = [];
+  let lead = 0, challengerPnl = 0;
+  return {
+    mark(head, chal, lp) {
+      history.push({ lead, challengerPnl });
+      if (history.length > 16) history.shift();
+      for (let i = 0; i < M; i++) {
+        const r = lp[i] - chal.prevLp[i];
+        const pnl = chal.chalVec[i] * r;
+        openPnl[i] += pnl;
+        challengerPnl += pnl;
+        lead += pnl - head[i] * r;
+      }
+    },
+    rebalance(head, prev, next) {
+      const start = history[0];
+      const floatingLead = history.length === 16 && start.lead <= 0 && lead > 0
+        && lead <= challengerPnl - start.challengerPnl
+        && lead <= openPnl.reduce((sum, pnl) => sum + pnl, 0);
+      history.length = 0; // require 16 hours with no intervening challenger trade
+      for (let i = 0; i < M; i++) {
+        // Same-side reductions realize a proportional share; a flip closes the old leg.
+        openPnl[i] *= prev[i] * next[i] > 0 ? Math.min(1, next[i] / prev[i]) : 0;
+      }
+      return floatingLead ? next.map((w, i) => w + (head[i] - w) / 16) : next;
+    },
+  };
+}
+
 export function createStrategy() {
-  const joint = createJointBook();
+  const baseline = createBaselineSleeve();
+  const joint = createJointBook(() => driftConfidence(baseline.drift));
   const estimate = createForecast(joint);
   const execute = createExecution();
-  const baseline = createBaselineSleeve();
   const chal = createChallengerState();
+  const guard = createFloatingLeadGuard();
   const rawHolder = { hasEntered: false, curBook: new Array(M).fill(0) };
   const cNow = new Array(M).fill(0);
   const lp = new Array(M).fill(0);
@@ -252,14 +275,17 @@ export function createStrategy() {
       }
       const forecast = estimate(hour, lp);
       const barsBefore = baseline.drift.bars;
+      if (chal.qpReady) guard.mark(baseline.headVec, chal, lp);
       snapshotPreDrift(chal, baseline.drift);
       const qpTrig = baseline.step(hour, cNow, lp, costs);
       updateChallengerState(chal, baseline.drift, hour, cNow, lp, barsBefore);
 
       if (qpTrig) {
+        const prev = chal.chalVec;
         const { tUse, lateEntered } = stepChallengerQP(chal, baseline.drift, baseline.headVec, costs);
-        reference = blendReference(chal, baseline.drift, baseline.headVec, chal.chalVec, OUTER_HEAD_W, costs, tUse, lateEntered, target);
-        rawHead = blendReference(rawHolder, baseline.drift, baseline.headVec, chal.chalVec, RAW_HEAD_W, costs, tUse, lateEntered, target);
+        const guarded = guard.rebalance(baseline.headVec, prev, chal.chalVec);
+        reference = blendReference(chal, baseline.drift, baseline.headVec, guarded, OUTER_HEAD_W, costs, tUse, lateEntered, target);
+        rawHead = blendReference(rawHolder, baseline.drift, baseline.headVec, guarded, RAW_HEAD_W, costs, tUse, lateEntered, target);
         book = forecast ? quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t)) : reference;
       } else if (forecast && reference !== null) {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
