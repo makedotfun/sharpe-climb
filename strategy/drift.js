@@ -7,6 +7,8 @@ const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
 const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
+const SLOW_DECAY = Math.exp(-Math.LN2 / 1344);
+const SLOW_MIX = 0.25;
 const ALPHA_VS = 1 - Math.exp(-Math.LN2 / 48);
 const ALPHA_VF_UP = 1 - Math.exp(-Math.LN2 / 4);
 const ALPHA_VF_DN = 1 - Math.exp(-Math.LN2 / 16);
@@ -46,6 +48,8 @@ export function createDriftState() {
     betaDen: 0,
     driftNum: new Array(M).fill(0),
     driftDen: new Array(M).fill(0),
+    slowNum: new Array(M).fill(0),
+    slowDen: new Array(M).fill(0),
     shadowW: new Array(M).fill(0),
     shadowSd: 0.005,
     shadowPnl: 0,
@@ -64,6 +68,7 @@ export function createDriftState() {
       clipped: new Array(M).fill(0),
       raw: new Array(M).fill(0),
       alpha: new Array(M).fill(0),
+      slowMu: new Array(M).fill(0),
       scale: new Array(M).fill(1),
       sw: new Array(M).fill(0),
       shMat: makeMat(M, M),
@@ -140,6 +145,8 @@ function updateDriftAccum(st, rets, mktRet, hour) {
     const wt = (((ROBUST_NU + 1) / (ROBUST_NU + z * z)) / Math.max(vLag, 1e-6)) * depW;
     st.driftNum[i] = DRIFT_DECAY * st.driftNum[i] + wt * resid;
     st.driftDen[i] = DRIFT_DECAY * st.driftDen[i] + wt;
+    st.slowNum[i] = SLOW_DECAY * st.slowNum[i] + wt * resid;
+    st.slowDen[i] = SLOW_DECAY * st.slowDen[i] + wt;
   }
 }
 
@@ -204,6 +211,10 @@ export function driftConfidence(st) {
 /** Cross-sectionally demeaned expected return vector for optimization. */
 export function driftAlpha(st, conf) {
   const mu = fillDemeanedRatio(st.driftNum, st.driftDen, st.buf.raw);
+  const slow = fillDemeanedRatio(st.slowNum, st.slowDen, st.buf.slowMu);
+  if (st.slowDen[0] > 0) {
+    for (let i = 0; i < M; i++) mu[i] = (1 - SLOW_MIX) * mu[i] + SLOW_MIX * slow[i];
+  }
   if (st.spN >= 72) {
     const spT = st.spPnl / Math.sqrt(Math.max(st.spVar, 1e-12));
     const spGate = Math.max(0, Math.min(1.8, 0.6 * (spT - 0.5)));
