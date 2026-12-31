@@ -31,7 +31,7 @@ const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared 
 const PAIR_SWEEPS = 5;
 const OU_EVERY = 2;
 const OU_HOLD = 85;
-const HEAD_ANCHOR = 480;
+const HEAD_ANCHOR = 220;
 
 // Best weight of one symbol for 0.5 v x^2 - g x + k |x - held| + price |x|: the better of a long and a short position.
 function leg(g, v, k, held, price) {
