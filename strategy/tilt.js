@@ -5,7 +5,7 @@ import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe
 
 const { abs, log, trunc } = Math;
 const M = SYMBOLS.length;
-const REACH = 0.09; // most the book may move: sum of |weight - weight before|
+const REACH = 0.12; // most the book may move: sum of |weight - weight before|
 const STEP = 0.01; // of one trade
 const TRADES = 60; // at most in one hour
 const AVERSION = 27; // per unit of hourly variance
