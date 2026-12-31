@@ -12,13 +12,15 @@ const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
-const AVERSION = 38; // risk aversion per unit of hourly variance
+const AVERSION = 55; // risk aversion per unit of hourly variance: a more selective book
 const REFERENCE = 55; // the same for the reference book, which keeps the result closer to it than an even share would
 const HOLD = 67; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 4.1e-5; // per hour and unit of gross: fills the book where it adds least risk
+const GROSS_BONUS = 6e-5; // per hour and unit of gross: refills the selective book where it adds least risk
+const DEVIATION_ALPHA = 0.0144; // EMA weight of the deviation tracker, a half-life of about 48 hours
+const DEVIATION_TILT = 0.0002; // expected hourly return per unit of cross-sectional EMA deviation
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
@@ -101,11 +103,17 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
+  const priceEma = new Float64Array(M), priceDev = new Float64Array(M);
+  let priceSeen = 0;
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
   function target(costs, reference) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
+    // A symbol sitting above its own slow average, against the cross-section, has tended to keep
+    // drifting that way: the deviation is the integral of the recent drift the phases are still
+    // weighing, read directly off the price level.
+    for (let i = 0; i < M; i++) view.mu[i] += DEVIATION_TILT * priceDev[i];
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
@@ -122,6 +130,16 @@ export function createJointBook() {
         const { o, h, l } = hour.bars[SYMBOLS[i]];
         variance[i] = barVariance(Math.log(o), Math.log(h), Math.log(l), logClose[i], logClose[i] - r[i]);
       }
+      // Every closed hour counts, carried ones too: skipping them left the tracker stale
+      // exactly when the latent price had moved on without a print.
+      priceSeen++;
+      let devMean = 0;
+      for (let i = 0; i < M; i++) {
+        priceEma[i] = priceSeen === 1 ? logClose[i] : priceEma[i] + DEVIATION_ALPHA * (logClose[i] - priceEma[i]);
+        priceDev[i] = logClose[i] - priceEma[i];
+        devMean += priceDev[i] / M;
+      }
+      for (let i = 0; i < M; i++) priceDev[i] -= devMean;
       vol.push(hourOfDay, r, variance, ok, edge);
     },
     decide(hourOfDay, costs, book) {
