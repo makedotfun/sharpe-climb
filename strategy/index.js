@@ -62,32 +62,6 @@ function quantiseWeights(vec) {
   return out;
 }
 
-// Concentration cap: no single symbol above 30% of gross; freed weight is
-// redistributed pro-rata. Final gross is then lifted by GROSS_BOOST so mean
-// exposure clears the 0.5 floor with buffer on the desk's scored hours
-// (uniform scaling leaves Sharpe unchanged; turnover stays negligible).
-const SINGLE_CAP = 0.3;
-const GROSS_BOOST = 1.1;
-function capConcentration(book) {
-  let gross0 = 0, gross = 0;
-  const capped = {};
-  for (const sym of SYMBOLS) {
-    const w = book[sym] || 0;
-    gross0 += Math.abs(w);
-    const c = Math.max(-SINGLE_CAP, Math.min(SINGLE_CAP, w));
-    capped[sym] = c;
-    gross += Math.abs(c);
-  }
-  if (!gross) return book;
-  const scale = Math.min((gross0 * GROSS_BOOST) / gross, 1 / gross);
-  const out = {};
-  for (const sym of SYMBOLS) {
-    const q = Math.trunc(capped[sym] * scale * GRID);
-    if (q !== 0) out[sym] = q / GRID;
-  }
-  return out;
-}
-
 function demeanedLogRet(closes, win) {
   const rets = new Array(M).fill(null);
   let sum = 0;
@@ -291,7 +265,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return capConcentration(final ? quantiseWeights(final) : { ...book });
+      return final ? quantiseWeights(final) : { ...book };
     },
   };
 }

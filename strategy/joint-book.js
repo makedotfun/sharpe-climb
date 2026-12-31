@@ -10,7 +10,7 @@ import { barVariance, createVolatility } from './volatility.js';
 const { abs, cbrt, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
-const WINDOW = 200; // scored hours
+const WINDOW = 336; // scored hours
 const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
 const REFERENCE = 90; // the same for the reference book, which keeps the result closer to it than an even share would
