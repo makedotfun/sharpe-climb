@@ -1,3 +1,4 @@
+import { createRouter } from './routing.js';
 import { createEstimator } from './posterior.js';
 import { createExecution } from './execution.js';
 // Daily reference portfolio plus event-driven repricing from closed bars.
@@ -228,6 +229,7 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
 }
 
 export function createStrategy() {
+  const router = createRouter();
   const joint = createJointBook();
   const estimate = createForecast(joint);
   const execute = createExecution();
@@ -244,6 +246,7 @@ export function createStrategy() {
 
   return {
     onBar(hour) {
+      router.observe(hour);
       for (let i = 0; i < M; i++) {
         const bar = hour.bars[SYMBOLS[i]];
         cNow[i] = bar.c;
@@ -265,7 +268,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return final ? router.remember(quantiseWeights(router.route(final))) : { ...book };
     },
   };
 }
