@@ -14,15 +14,15 @@ const M = SYMBOLS.length;
 const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
-const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
+const QP_MS = 8 * HOUR_MS;
+const ANCHOR_W = 1.0;
+const ANCHOR_MOM = 0.3;
 const PRIM_MOM = 0.06;
 const MOM_DAMP = 0.55;
 const QP_CAP = 1.0;
-const ANCHOR_GAMMA = 12.2;
+const ANCHOR_GAMMA = 17;
 const PRIM_GAMMA = 11.6;
-const COST_MULT = 0.11;
+const COST_MULT = 0.15;
 const INIT_COST_MULT = 0.018;
 const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
@@ -258,7 +258,14 @@ export function createStrategy() {
 
       if (qpTrig) {
         const { tUse, lateEntered } = stepChallengerQP(chal, baseline.drift, baseline.headVec, costs);
-        reference = blendReference(chal, baseline.drift, baseline.headVec, chal.chalVec, OUTER_HEAD_W, costs, tUse, lateEntered, target);
+        // Sleeve gate on the volatility state: when fast variance runs well above slow, lean on the
+        // anchor/momentum reference; when calm, give the challenger more of the blend. Two coarse
+        // thresholds only, so the gate is a plateau, not a fitted switch.
+        let volRatio = 0;
+        for (let i = 0; i < M; i++) volRatio += baseline.drift.varFast[i] / Math.max(baseline.drift.varSlow[i], 1e-7);
+        volRatio /= M;
+        const outerW = volRatio > 1.5 ? 0.5 : volRatio < 1.1 ? 0.2 : OUTER_HEAD_W;
+        reference = blendReference(chal, baseline.drift, baseline.headVec, chal.chalVec, outerW, costs, tUse, lateEntered, target);
         rawHead = blendReference(rawHolder, baseline.drift, baseline.headVec, chal.chalVec, RAW_HEAD_W, costs, tUse, lateEntered, target);
         book = forecast ? quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t)) : reference;
       } else if (forecast && reference !== null) {
