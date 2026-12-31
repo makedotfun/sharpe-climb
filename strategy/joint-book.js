@@ -11,22 +11,22 @@ const { abs, cbrt, max, min, sqrt } = Math;
 const M = SYMBOLS.length;
 const WARMUP = 168;
 const WINDOW = 504; // scored hours
-const EVERY = 6; // hours between two decisions, besides the switches of the stress regime
+const EVERY = 12; // hours between two decisions, besides the switches of the stress regime
 const AVERSION = 38; // risk aversion per unit of hourly variance
-const REFERENCE = 35; // the same for the reference book, which keeps the result closer to it than an even share would
-const HOLD = 80; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
+const REFERENCE = 41; // the same for the reference book, which keeps the result closer to it than an even share would
+const HOLD = 76; // hours over which a trade has to earn its cost, growing with the cube root of the prefix
 const WIND_DOWN = 100; // hours before the end from which trades have less and less time to pay
 const STRESS_HOLD = 0.28;
 const STRESS_AVERSION = 1.3;
-const GROSS_BONUS = 6.5e-5; // per hour and unit of gross: fills the book where it adds least risk
-const FORECAST_W = 0.8;
+const GROSS_BONUS = 5.8e-5; // per hour and unit of gross: fills the book where it adds least risk
+const FORECAST_W = 0.86;
 const LONG_RUN = 0.75; // weight of the long-run variance against the current one in the variance ahead
 const LASTING_LIFT = 0.75; // share of the present trend level's excess variance that the coming hours keep on average
 // Trades fill at opens, after an hour's first five-minute step. What is random in that step is every symbol's own and
 // gone by the close: this share of an hour's variance cannot be hedged with another symbol.
 const FILL_NOISE = 11 / 72;
 const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model's market level
-const OWN_VARIANCE = 1.6 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
+const OWN_VARIANCE = 1.53 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
 
