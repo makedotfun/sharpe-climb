@@ -15,17 +15,17 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
+const ANCHOR_W = 1.15;
+const ANCHOR_MOM = 0.3;
 const PRIM_MOM = 0.06;
 const MOM_DAMP = 0.55;
-const QP_CAP = 1.0;
+const QP_CAP = 1.5;
 const ANCHOR_GAMMA = 12.2;
 const PRIM_GAMMA = 11.6;
 const COST_MULT = 0.11;
 const INIT_COST_MULT = 0.018;
 const INIT_L2 = 2.4;
-const DAILY_L2 = 1.8;
+const DAILY_L2 = 0.9;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
 const OUTER_HEAD_W = 0.3;
@@ -58,6 +58,29 @@ function quantiseWeights(vec) {
   for (let i = 0; i < M; i++) {
     const q = Math.trunc(vec[i] * scale * GRID);
     if (q !== 0) out[SYMBOLS[i]] = q / GRID;
+  }
+  return out;
+}
+
+// Concentration cap: no single symbol above 30% of gross; freed weight is
+// redistributed pro-rata so total gross exposure is unchanged.
+const SINGLE_CAP = 0.3;
+function capConcentration(book) {
+  let gross0 = 0, gross = 0;
+  const capped = {};
+  for (const sym of SYMBOLS) {
+    const w = book[sym] || 0;
+    gross0 += Math.abs(w);
+    const c = Math.max(-SINGLE_CAP, Math.min(SINGLE_CAP, w));
+    capped[sym] = c;
+    gross += Math.abs(c);
+  }
+  if (!gross || gross === gross0) return book;
+  const scale = Math.min(gross0 / gross, 1 / gross);
+  const out = {};
+  for (const sym of SYMBOLS) {
+    const q = Math.trunc(capped[sym] * scale * GRID);
+    if (q !== 0) out[sym] = q / GRID;
   }
   return out;
 }
@@ -265,7 +288,7 @@ export function createStrategy() {
         book = quantiseWeights(execute(forecast, reference, rawHead, costs, hour.t));
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
-      return final ? quantiseWeights(final) : { ...book };
+      return capConcentration(final ? quantiseWeights(final) : { ...book });
     },
   };
 }
