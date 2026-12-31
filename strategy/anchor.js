@@ -8,6 +8,9 @@ const NU = 2.0;
 const DEPTH_BETA = 1.5;
 const CLIP_SIGMA = 3.0;
 const SH_DECAY = 0.992;
+// Drift half-life bank: model-average [144, 288, 576, 1152]h by shadow t-stat.
+const BANK_HLS = [144, 288, 576, 1152];
+const BANK_DECAYS = BANK_HLS.map(hl => Math.exp(-Math.LN2 / hl));
 
 /** Create causal state for the secondary baseline sleeve. */
 export function createAnchorState() {
@@ -26,6 +29,12 @@ export function createAnchorState() {
     shadowVar: 1e-8,
     shadowWt: 0,
     shadowN: 0,
+    bankNum: BANK_HLS.map(() => new Array(M).fill(0)),
+    bankDen: BANK_HLS.map(() => new Array(M).fill(0)),
+    bankW: BANK_HLS.map(() => new Array(M).fill(0)),
+    bankPnl: new Array(BANK_HLS.length).fill(0),
+    bankVar: new Array(BANK_HLS.length).fill(1e-8),
+    bankWt: new Array(BANK_HLS.length).fill(0),
     rets: new Array(M).fill(0),
     clipped: new Array(M).fill(0),
     raw: new Array(M).fill(0),
@@ -46,6 +55,17 @@ function stepAnchorShadow(st) {
   st.shadowVar = SH_DECAY * st.shadowVar + sr * sr;
   st.shadowWt = SH_DECAY * st.shadowWt + 1;
   st.shadowN += 1;
+  for (let b = 0; b < BANK_HLS.length; b++) {
+    let br = 0;
+    for (let i = 0; i < M; i++) br += st.bankW[b][i] * st.rets[i];
+    if (st.bankWt[b] > 10) {
+      const sd = Math.sqrt(Math.max(st.bankVar[b] / st.bankWt[b], 1e-8));
+      br = Math.max(-CLIP_SIGMA * sd, Math.min(CLIP_SIGMA * sd, br));
+    }
+    st.bankPnl[b] = SH_DECAY * st.bankPnl[b] + br;
+    st.bankVar[b] = SH_DECAY * st.bankVar[b] + br * br;
+    st.bankWt[b] = SH_DECAY * st.bankWt[b] + 1;
+  }
 }
 
 function stepAnchorWeights(st) {
@@ -57,6 +77,13 @@ function stepAnchorWeights(st) {
     gross += Math.abs(est[i]);
   }
   for (let i = 0; i < M; i++) st.shadowW[i] = gross > 0 ? est[i] / gross : 0;
+  const tmp = new Array(M).fill(0);
+  for (let b = 0; b < BANK_HLS.length; b++) {
+    const e2 = fillDemeanedRatio(st.bankNum[b], st.bankDen[b], tmp);
+    let g2 = 0;
+    for (let i = 0; i < M; i++) { e2[i] /= Math.sqrt(Math.max(st.varSlow[i], 1e-6)); g2 += Math.abs(e2[i]); }
+    for (let i = 0; i < M; i++) st.bankW[b][i] = g2 > 0 ? e2[i] / g2 : 0;
+  }
 }
 
 function stepAnchorCov(st, hour) {
@@ -87,6 +114,10 @@ export function updateAnchorState(st, hour, lp, symDepthDev) {
       const wt = (((NU + 1) / (NU + z * z)) / Math.max(vLag, 1e-6)) * Math.exp(DEPTH_BETA * Math.min(0, symDepthDev[i]));
       st.driftNum[i] = DRIFT_DECAY * st.driftNum[i] + wt * resid;
       st.driftDen[i] = DRIFT_DECAY * st.driftDen[i] + wt;
+      for (let b = 0; b < BANK_HLS.length; b++) {
+        st.bankNum[b][i] = BANK_DECAYS[b] * st.bankNum[b][i] + wt * resid;
+        st.bankDen[b][i] = BANK_DECAYS[b] * st.bankDen[b][i] + wt;
+      }
     }
     stepAnchorWeights(st);
     stepAnchorCov(st, hour);
@@ -97,7 +128,22 @@ export function updateAnchorState(st, hour, lp, symDepthDev) {
 
 /** Expected return vector for the secondary baseline sleeve. */
 export function anchorAlpha(st) {
-  return fillDemeanedRatio(st.driftNum, st.driftDen, st.raw);
+  const tmp = new Array(M).fill(0), out = new Array(M).fill(0);
+  const weights = BANK_HLS.map((_, b) => {
+    if (st.shadowN < 72) return 1;
+    const t = st.bankPnl[b] / Math.sqrt(Math.max(st.bankVar[b], 1e-12));
+    return Math.exp(Math.max(-2, Math.min(2, t)));
+  });
+  const tot = weights.reduce((a, b) => a + b, 0);
+  for (let b = 0; b < BANK_HLS.length; b++) {
+    const e2 = fillDemeanedRatio(st.bankNum[b], st.bankDen[b], tmp);
+    for (let i = 0; i < M; i++) out[i] += (weights[b] / tot) * e2[i];
+  }
+  // Log-drift alpha needs the 0.5*variance term to price simple returns.
+  let meanVar = 0;
+  for (let i = 0; i < M; i++) meanVar += st.varSlow[i] / M;
+  for (let i = 0; i < M; i++) out[i] += 0.5 * (st.varSlow[i] - meanVar);
+  return out;
 }
 
 /** Persistence confidence multiplier for the secondary baseline sleeve. */

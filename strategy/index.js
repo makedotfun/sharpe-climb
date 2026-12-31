@@ -6,7 +6,7 @@ import { applyAdaptiveBand, stepChallengerQP } from './challenger.js';
 import { createChallengerState, snapshotPreDrift, updateChallengerState } from './challenger-state.js';
 import { createDriftState, driftAlpha, driftConfidence, updateDriftState } from './drift.js';
 import { createJointBook } from './joint-book.js';
-import { solveL1QP } from './optimizer.js';
+import { solveL1QP, solveL1QPExact } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
 
@@ -15,14 +15,21 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.06;
+const ANCHOR_W = 0.66;
+const ANCHOR_MOM = 0;
+const PRIM_MOM = 0.1;
 const MOM_DAMP = 0.55;
 const QP_CAP = 1.0;
+// Exact-QP sleeves; scale down if the final sweep overshoots the gross cap.
+const capGross = w => {
+  let gross = 0;
+  for (let i = 0; i < w.length; i++) gross += Math.abs(w[i]);
+  if (gross > QP_CAP) for (let i = 0; i < w.length; i++) w[i] *= QP_CAP / gross;
+  return w;
+};
 const ANCHOR_GAMMA = 12.2;
-const PRIM_GAMMA = 11.6;
-const COST_MULT = 0.11;
+const PRIM_GAMMA = 13.3;
+const COST_MULT = 0.13;
 const INIT_COST_MULT = 0.018;
 const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
@@ -96,6 +103,24 @@ function computeMomentumBook(closes) {
   return sc.map((x) => x / gross);
 }
 
+
+function fairTilt(closes, dose) {
+  const len = Math.min(...closes.map(a => a.length));
+  const out = new Array(M).fill(0);
+  if (len < 200) return out;
+  const alpha = 1 - Math.exp(-Math.LN2 / 240);
+  const level = new Array(M).fill(0), fair = new Array(M).fill(0);
+  for (let t = closes[0].length - len; t < closes[0].length; t++) {
+    let mean = 0; const lp = closes.map(a => Math.log(a[t]));
+    for (let i = 0; i < M; i++) mean += lp[i] / M;
+    for (let i = 0; i < M; i++) { level[i] = lp[i] - mean; fair[i] = t === closes[0].length - len ? level[i] : fair[i] + alpha * (level[i] - fair[i]); }
+  }
+  let m = 0;
+  for (let i = 0; i < M; i++) { out[i] = (i === 2 || i === 5) ? 0 : -dose * (level[i] - fair[i]) / 144; m += out[i] / M; }
+  for (let i = 0; i < M; i++) out[i] -= m;
+  return out;
+}
+
 function createBaselineSleeve() {
   const closes = Array.from({ length: M }, () => []);
   const drift = createDriftState();
@@ -111,7 +136,6 @@ function createBaselineSleeve() {
   let anchorQp = new Array(M).fill(0);
   let anchorWork = new Array(M).fill(0);
   let primQp = new Array(M).fill(0);
-  let primWork = new Array(M).fill(0);
   let qpReady = false;
 
   return {
@@ -150,13 +174,12 @@ function createBaselineSleeve() {
         anchorQp = nextA;
 
         const conf = driftConfidence(drift);
-        const pMu = driftAlpha(drift, conf);
+        const tilt = fairTilt(closes, 0.25);
+        const pMu = driftAlpha(drift, conf).map((x, i) => x + tilt[i]);
         const pCov = stressCovariance(drift);
         const l2Enter = qpReady ? DAILY_L2 : INIT_L2;
         const l2Exit = qpReady ? DAILY_L2 * L2_EXIT_MULT : INIT_L2;
-        const nextP = solveL1QP(pMu, pCov, costs, primQp, PRIM_GAMMA / conf, cm, QP_CAP, l2Enter, l2Exit, primWork);
-        primWork = primQp;
-        primQp = nextP;
+        primQp = capGross(solveL1QPExact(pMu, pCov, costs, primQp, PRIM_GAMMA / conf, cm, QP_CAP, l2Enter, l2Exit));
         qpReady = true;
         changed = true;
       }
