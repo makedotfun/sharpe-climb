@@ -1,5 +1,6 @@
 // Moves a finished book a small, bounded step towards what the currents of flow.js pay for. The step is found greedily: one
 // small trade, or a pair of them, at a time, whichever gains most after its cost and its risk, until nothing gains.
+import { createNetting } from './netting.js';
 import { createFlow } from './flow.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
 
@@ -21,6 +22,7 @@ const costOf = (symbol, bar) => (FEE_BPS[symbol] + SLIPPAGE_BPS) / 10000 + bar.c
 /** `step` takes a closed hour and the answer to it, and returns the answer moved. */
 export function createTilt() {
   const flow = createFlow(), held = new Float64Array(M), tilt = new Float64Array(M);
+  const net = createNetting(flow);
 
   function bookOf(base, w) {
     const book = { base, w, reach: 0, gross: 0, exposure: 0 };
@@ -84,7 +86,7 @@ export function createTilt() {
         held[i] = q / GRID;
         if (q !== 0) out[SYMBOLS[i]] = q / GRID;
       }
-      return out;
+      return net(out, SYMBOLS.map((s, i) => costOf(s, bars[i])));
     },
   };
 }
