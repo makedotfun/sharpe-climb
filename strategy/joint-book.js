@@ -98,21 +98,103 @@ function impliedReturns(book, { beta, market, idio, shared }) {
   return mu;
 }
 
+// Disagreement on an asset can be hidden by the common market bet.
+// Compare the residuals after removing the market in the diagonal risk
+// metric. Where they differ in sign retain a quarter of the new signal.
+function combineViews({ mu, beta, idio }, implied) {
+  const weighted = beta.map((b, i) => b / max(1e-12, idio[i]));
+  const norm = max(1e-12, exposure(beta, weighted));
+  const market = exposure(mu, weighted) / norm;
+  const prior = exposure(implied, weighted) / norm;
+  return mu.map((value, i) => {
+    const signal = value - market * beta[i];
+    const anchor = implied[i] - prior * beta[i];
+    const discount = signal * anchor < 0 ? 0.75 * signal : 0;
+    return value - discount + REFERENCE * implied[i];
+  });
+}
+
+// A large reference book can amplify its own forecast. Compare gross to a
+// volatility-adjusted benchmark, with a smaller vote for the breadth of the
+// bets (L1/L2 equals two for four equal legs). Ease the penalty when the
+// desired exposure is already held. Bound the effect in both directions.
+function riskScale(reference, own, held) {
+  const gross = grossOf(reference);
+  const rms = sqrt(own.reduce((sum, variance) => sum + variance, 0) / M);
+  const benchmark = 0.65 * max(0.001, rms) / 0.005;
+  const norm = sqrt(reference.reduce((sum, weight) => sum + weight * weight, 0));
+  const breadth = gross / max(0.01, 2 * norm);
+  const pressure = 0.75 * gross / benchmark + 0.25 * breadth;
+  const inventory = grossOf(held) / 0.6;
+  return min(1.6, max(0.6, pressure + 0.25 * (pressure - inventory)));
+}
+
+const limit = x => min(1, max(-1, x));
+
+// Establish a risk budget from warm-up market loadings and relative
+// variance. Retain it across refits to avoid trading on small model changes.
+function initialBudget(w, view, vol, implied, stressed) {
+  return w.map((weight, i) => {
+    const base = 2.05 - 0.4 * limit(view.beta[i] - 1) - 0.4 * stressed;
+    const volRatio = sqrt(view.idio[i] / max(1e-12, vol.own[i]));
+    const premium = Math.sign(weight) * implied[i] / 0.000002;
+    return base * (1 - 0.25 * limit(volRatio - 0.9)) * (1 - 0.1 * limit(premium));
+  });
+}
+
+// Keep the existing lots' multipliers through partial exits; blend the
+// sizing of additions. Reduce redundant bets on the same forecast.
+function scaleLots(w, held, lots, budget, view, own, costs, reference) {
+  const distance = Math.hypot(...w.map((x, i) => x - reference[i]));
+  const adjustment = 1 + 0.3 * limit(distance / 0.2 - 1);
+  const market = exposure(w, view.beta);
+  return w.map((x, i) => {
+    const prior = x * held[i] <= 0 ? 0 : min(1, held[i] / x);
+    const fee = costs[i] / (2 * sqrt(max(1e-12, own[i])));
+    const risk = budget[i] * adjustment * (1 + 0.2 * limit(fee - 1));
+    const conviction = 1 - 0.25 * Math.sign(view.mu[i] * x);
+    const factor = 1 + 0.05 * Math.sign(market * x);
+    lots[i] = prior * lots[i] + (1 - prior) * risk * conviction * factor;
+    return x * lots[i];
+  });
+}
+
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
   let held = new Float64Array(M), elapsed = -1, stressed = 0;
 
-  function target(costs, reference) {
+  // Smooth changes in desired risk inside a stable regime. An abrupt
+  // transition should be acted on immediately, without stale history.
+  let previousScale = 1;
+  let budget = null, output = held;
+  const lots = new Float64Array(M);
+  function target(costs, reference, recovering, changed) {
     vol.fit();
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
-    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    const base = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
+    const currentScale = riskScale(reference, vol.own, held);
+    const scale = changed ? currentScale : 0.75 * currentScale + 0.25 * previousScale;
+    previousScale = scale;
+    const aversion = base * scale;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
-    return bestBook({
-      mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+    // Carry the fee over a longer horizon when the trend phase is stronger.
+    // The volatility model reports variance, so take its square root.
+    const horizon = hold * sqrt(vol.liftNow);
+    // On the first decision after a liquidity shock, require a little
+    // more edge to cover the risk of re-entering before depth stabilises.
+    const hurdle = recovering ? 1.1 : 1;
+    const next = bestBook({
+      mu: combineViews(view, implied),
+      v: view.idio.map((x) => aversion * x), k: costs.map((c) => (c / horizon) * hurdle),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
+    if (next.every(Number.isFinite)) {
+      if (!budget) budget = initialBudget(next, view, vol, implied, stressed);
+      output = scaleLots(next, held, lots, budget, view, vol.own, costs, reference);
+    }
+    return next;
   }
 
   return {
@@ -129,11 +211,13 @@ export function createJointBook() {
       const now = vol.stress[vol.n - 1];
       elapsed++;
       if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
+        const changed = elapsed === 0 || now !== stressed;
+        const recovering = stressed && !now;
         stressed = now;
-        const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
+        const next = target(costs, SYMBOLS.map((s) => book[s] || 0), recovering, changed);
         if (next.every(Number.isFinite)) held = next;
       }
-      return held;
+      return output;
     },
   };
 }
