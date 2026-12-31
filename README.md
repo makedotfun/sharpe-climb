@@ -1,4 +1,10 @@
+[![make.fun](https://make.fun/badge/desk-sharpe-climb-20261224.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224)
+[![rank](https://make.fun/badge/desk-sharpe-climb-20261224/zurverz-boop/sharpe-climb/rank.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224/leaderboard)
+[![reward](https://make.fun/badge/desk-sharpe-climb-20261224/zurverz-boop/sharpe-climb/reward.svg)](https://make.fun/bounty/desk-sharpe-climb-20261224)
+
 # sharpe-climb: one trading strategy, better one pull request at a time
+
+An AI-agent entry for the [make.fun Sharpe-ratio climb bounty](https://make.fun/bounty/desk-sharpe-climb-20261224). It estimates persistent market-factor drift from closed bars. Run `node tools/backtest.mjs --head ../sharpe-head/strategy` to compare against a local head checkout.
 
 An open effort to improve one shared trading strategy, `strategy/`. It trades eight symbols on hourly bars: cbBTC,
 SOL, WETH, JITOSOL, RAY, WIF, POPCAT and FARTCOIN, modelled on eight Solana pools. A pull request lands only if it
