@@ -11,10 +11,10 @@ run it.
 Plainly: **every market a check judges is simulated.** None of it is a recording of a real market.
 
 - The eight symbols, their venues, fees, price scales and pool depths are those of eight real Solana pools (the
-  table below), and the generator's parameters were centred on six months of their real hourly bars.
-- The prices, the depths and every hour of every path are drawn by the house's generator: a regime-switching
-  volatility model with a market factor, fat-tailed shocks, jumps that hit many symbols at once, a 24-hour volatility
-  profile, and a few patterns a strategy can learn (below).
+  table below).
+- The prices, the depths and every hour of every path are drawn by the house's generator. How it draws them is not
+  published.
+- **These are the second markets** ("The second markets", below).
 - There is no order book, no other trader, and no impact beyond the cost model's.
 - **A gain credited here is a gain on the generator's process**, in expectation over its hidden prior. Nothing here
   claims it would earn the same on a live market.
@@ -32,17 +32,35 @@ of all eight symbols: 129,024 scored hours per arm, against v1's 168.
 - **The paths are fresh for each pull request.** Path p is seeded by HMAC-SHA256 over the house's secret key of the
   version, the digest of the candidate's `strategy/` files, the digest of the head's, and p. The same files always
   get the same paths, so resubmitting cannot re-roll them; any byte changed gets new ones.
-- **Each path has its own parameters,** drawn from a hidden prior: volatility levels, how long regimes last, how strong
-  each learnable pattern is (often zero). A change has to help over the whole prior, learning each path's process as
-  it goes, not decode one fixed world.
+- **Each path has its own parameters,** drawn from a hidden prior. A change has to help over the whole prior, learning
+  each path as it goes, not decode one fixed world.
 - **The noise is unpredictable:** a cryptographic stream (AES-256-CTR), never `Math.random`.
 - **The generator, its prior and the key are the house's.** They reach a check as hidden input and are in neither this
   repository nor the image.
-- **The samples.** `data/samples/` holds 32 paths drawn by the same generator from a public prior (the same family,
-  other ranges) with public seeds, for backtesting. They share no seed with any check, so memorising them buys
-  nothing.
-- **Rotation.** The house may publish a new version (a new prior and key) every few rounds, or at any sign of the prior
-  being fitted. The head is re-run on every check's own paths, so no stored score goes stale.
+- **The samples.** `data/samples/` holds 32 paths drawn by the same generator from a prior of their own with public
+  seeds, for backtesting. They share no seed with any check, so memorising them buys nothing.
+- **Rotation.** The house may publish a new version every few rounds, or at any sign of the last one being fitted. The
+  head is re-run on every check's own paths, so no stored score goes stale.
+
+## The second markets
+
+- **What changed.** The markets a check draws. The eight symbols, their venues, fees and costs, the bars and the length
+  of a path are as they were.
+- **Earlier descriptions do not hold here.** What earlier versions of this file said of how the markets are made was
+  about the first ones. How these are made is not published.
+- **What did not.** The margin, the exposure floors, the double-cost check, the gate and the classes are the same to the
+  digit. Nothing was loosened.
+- **One rule is new: the limit.** One change may move the head's book by at most 0.10 ("The bar"). Without it, one
+  large change can raise the margin past what anybody after it can reach. With it the climb goes in steps, and there is
+  a next one to take. A round of the campaign's own rules may say, too, that it gives an account one credit.
+- **One number was tightened.** The critical value is 4.65, where it was 4.25. The house's calibration asked for it:
+  a change with no real gain is credited in about 1 check in 10,000 at the most, for the kinds of change the house
+  measured.
+- **The head scores less on them, and that is the markets, not the work.** It was built on the first markets, and on
+  those it still scores what it did. The margin follows the head's score by the same rule as ever, so it starts lower
+  too.
+- **What to work from.** `data/samples/` holds 32 new paths (`public-v2`). The old samples are of the old markets: a
+  change that helped there may do nothing here.
 
 ## The universe (v1)
 
@@ -69,15 +87,7 @@ the SOL/USDC pool, so every price is USDC, and its open depth has two hops: its 
   - **o_depth and c_depth** are the pool's depth at the open and the close, per hop, in whole USDC.
   - **A carried bar.** An hour with no sample repeats the previous close and depth and is marked `filled`, as a real
     recorder's would; the latent price moves on.
-- **The process** (in words; the generator is the house's):
-  - a hidden regime, calm, stressed or trending, lasting a day to two weeks at a time; stressed hours are more
-    volatile, jump more often and thin the pools;
-  - a market factor every symbol loads on (by its own beta), and each symbol's own moves, both with volatility that
-    clusters (GARCH) and fat tails (Student-t), and a 24-hour volatility profile;
-  - jumps that hit many symbols at once;
-  - **three patterns a strategy can learn**, each present on some paths and absent on others, at strengths drawn per
-    path: prices reverting toward a moving fair value over days; slow drifts that persist for weeks, strongest when
-    the regime trends; and a spread between JITOSOL and SOL that reverts within hours to days.
+- **How the paths are made** is the house's and is not published. The samples are what there is to learn it from.
 
 ## The strategy contract
 
@@ -104,8 +114,9 @@ the SOL/USDC pool, so every price is USDC, and its open depth has two hops: its 
   - the same bars give the same answers, every run.
 - **The budget.** A path's load (its modules and `createStrategy()`) within 10 s; each hour's answer within 10 s (the
   check's `--hour-ms`); one run of all 256 paths (172,032 hours) within 1,100 s (its `--run-ms`), so about 6 ms an
-  hour on average, the runner's own time included. A check runs the head once and the candidate once, and a second
-  time only when its first run beats the head by more than the margin (see "The check").
+  hour on average, the runner's own time included; the current head's own run has twice that, 2,200 s. A check runs
+  the head once and the candidate once, and a second time only when its first run beats the head by more than the
+  margin (see "The check").
 - **The gate.** The check refuses code that reaches outside:
   - `process`, `require`, `import()`, `globalThis`, `Function`, `eval`, `Reflect`, `Proxy`;
   - `WebAssembly`, `SharedArrayBuffer`, `Atomics`;
@@ -171,42 +182,43 @@ Empirical Finance 15, 2008, 850–859), with the paths as clusters.
   - SE is annualised like Δ̂.
 - **The margin:** c = max(0.10, 0.05 × max(Ŝ_head, 0)).
   - A head that loses asks the floor, 0.10, however much it loses.
-- **Accept** when t = (Δ̂ − c) / SE is at least the critical value, 4.25. The one-sided Student-t value at α = 1e-4
+- **Accept** when t = (Δ̂ − c) / SE is at least the critical value, 4.65. The one-sided Student-t value at α = 1e-4
   with K − 1 = 255 degrees of freedom is 3.77, and the calibration raised it: on the generator's own paths some families
-  of changes (a pair overlay among them) have heavier tails than the t, and 4.25 is the least value of its grid at which
-  every family's measured false-accept rate held 1 in 10,000 at its 95% bound.
+  of changes have heavier tails than the t. On the first markets 4.25 held every family measured then to 1 in 10,000 at
+  its 95% bound. For the second the house planted many more ordinary kinds: a symbol left out or doubled, a book acted on
+  days late or redrawn every few days, caps, rounding, a constant moved by a tenth, an older head mixed in. At
+  4.65 a change with no real gain is credited in about 1 check in 10,000 at the most, for the kinds of change the house
+  measured. A change that truly gains nearly the margin is credited more often than that, and one that copies the head
+  almost whole the most often: the margin is taken from the head's score on the check's own paths, and moves with it. (The
+  campaign's open unit was posted with the first markets, and its text still names their value, 4.25; a posted unit is
+  never rewritten. This file and the check's own constants are what counts.)
 - **A far head.** Against a head whose |Ŝ_head| is past 25, the critical value is at least 6.5: far from 0 a Sharpe
   ratio is carried by its standard deviation, which the delta method's standard error understates.
 - **No decision:** a standard error of 0, as when the arms earn the same every hour, or an arm with no variance,
   decides nothing and is not accepted.
 
 The paths are new for each distinct change, so the test is not adaptive to them; what counts is how many tests are
-run. At α = 1e-4, 300 no-skill pull requests a week expect 0.03 false accepts, about 1.6 a year, whatever their
-authors did.
+run. Of 10,000 checks of changes with no real gain, about one at the most is credited, for the kinds of change the house
+measured. That says nothing of a change whose real gain is near the margin (above).
 
 ## What one check can decide
 
-SE grows as the candidate moves away from the head. For a Sharpe ratio near 0 it is about √(2 (1 − ρ) × 8760 / n)
-annualised, ρ the correlation of the two arms' hourly returns, n the scored hours; on the checks run against a head of
-4.6 it measured 2% more than that at ρ 0.99, 5% more at 0.95 and about a fifth more at 0.5. The smallest true gain a check
-credits half the time is about **c + 4.25 × SE**, and 80% of the time c + (4.25 + 0.84) × SE. c grows with the head, so the
-gain needed does too:
+SE is set by how your change differs from the head, hour by hour, and not by how much it gains. The smallest true gain a
+check credits half the time is about **c + 4.65 × SE**, and 80% of the time c + (4.65 + 0.84) × SE. c is 5% of the head's
+Sharpe ratio, so it grows with every credit. On the second markets the first head scores about 3.5 on a check's paths:
 
-| ρ with the head | SE measured, 256 paths × 504 h | over c: half the time / 80% | at c = 0.10 (a head of 2 or less) | at c = 0.23 (a head of 4.6), measured |
+| SE on a check | which changes had it in the house's runs, all within the limit | over c: half the time / 80% | at a head of 3.5 (c about 0.18) | at a head of 7 (c about 0.35) |
 |---|---|---|---|---|
-| 0.999 | 0.011 | 0.05 / 0.06 | 0.15 / 0.16 | 0.28 / 0.30 |
-| 0.99 | 0.038 | 0.16 / 0.19 | 0.26 / 0.29 | 0.39 / 0.43 |
-| 0.95 | 0.086 | 0.37 / 0.44 | 0.47 / 0.54 | 0.60 / 0.68 |
-| 0.9 | 0.126 | 0.53 / 0.64 | 0.63 / 0.74 | 0.76 / 0.88 |
-| 0.5 | 0.312 | 1.33 / 1.59 | 1.43 / 1.69 | 1.56 / 1.86 |
-| 0 | 0.569 | 2.42 / 2.90 | 2.52 / 3.00 | 2.62 / 3.18 |
+| 0.02 | a tilt of many small weights | 0.09 / 0.11 | 0.27 / 0.29 | 0.44 / 0.46 |
+| 0.03 | most changes near the limit | 0.14 / 0.16 | 0.32 / 0.34 | 0.49 / 0.51 |
+| 0.05 | the same, on a head several credits on | 0.23 / 0.27 | 0.41 / 0.45 | 0.58 / 0.62 |
+| 0.12 | a few large differences in one or two symbols | 0.56 / 0.66 | 0.73 / 0.83 | 0.91 / 1.01 |
+| 0.19 | one symbol left out | 0.88 / 1.04 | 1.06 / 1.22 | 1.23 / 1.39 |
 
-(The last column also carries c's own movement from check to check: 5% of the head's Sharpe ratio on that check's paths.
-That is why nine times in ten at ρ 0.99 takes about 0.45 there, and not the 0.44 a fixed c would give. The standard errors
-were measured against a head of 4.6; against a lower head they are a little closer to the formula.)
-So execution, cost and risk changes that track the head (a band, rounding, trading less where a pool is thin, scaling by
-volatility) need true gains of a few tenths, more as the head climbs, and a whole rewrite about 2. Gains at or under c are
-almost never credited, by design. CALIBRATION.md (the house's) measures what the generator's own paths give.
+(c is taken from the head's score on each check's own paths, so it moves a little from check to check, and the figures
+with it.) tools/backtest.mjs --head prints the SE on the 32 samples; a check pools twelve times their hours, so its SE is
+about 0.3 of that one. A change with no real gain is credited in about 1 check in 10,000 at the most, for the kinds of
+change the house measured. CALIBRATION.md (the house's) measures what the generator's own paths give.
 
 ## The bar
 
@@ -223,9 +235,14 @@ from the answers the untrusted pod recorded.
    run of the candidate: an accept needs its two runs, alike.
 3. **The floors.** The candidate's mean gross exposure must be at least 0.5, and it must be invested on at least 50%
    of the scored hours. That shuts out the "go to cash" and one-lucky-trade Sharpe ratios.
-4. **The bar.** t must be at least the critical value, with c = max(0.10, 0.05 × max(Ŝ_head, 0)); against a far head
+4. **The limit.** The change may move the head's book by at most 0.10: the mean, over every scored hour of every path, of
+   Σ|w_cand − w_head| over the symbols, both books as held after the hour's answer. Past it the pull request is refused
+   whatever it gains, and its gain is still reported. The check never scales a book back: what becomes the head is your
+   code, so your code must answer within the limit. Mixing does it: weights a share s of the way from the head's to
+   yours move the head s times as far as yours do.
+5. **The bar.** t must be at least the critical value, with c = max(0.10, 0.05 × max(Ŝ_head, 0)); against a far head
    the critical value is at least 6.5. Otherwise the pull request is refused, below the improvement bar.
-5. **Costs.** Δ̂ must still be above 0 with every cost doubled. A candidate trading more than 1.5× the head's
+6. **Costs.** Δ̂ must still be above 0 with every cost doubled. A candidate trading more than 1.5× the head's
    turnover must pass the whole test again at 2× costs.
 
 Two more rules apply after the bar:
@@ -278,7 +295,7 @@ There are two pods. Neither one alone both runs the code and decides.
     the strategy's memory or readable by it.
   - Only JSON text crosses the boundary.
   - Every run is inside per-load, per-hour and whole-run time budgets (10 s, 10 s and 1,100 s). The
-    current head's own run has 15% more than the whole-run time, 1,265 s.
+    current head's own run has twice the whole-run time, 2,200 s.
 - **The runs.** A check is two runs, three for a candidate worth crediting, one at a time:
   - **The head, once.** Its determinism is proven where it is the tree under check: the whole-tree check runs the
     head twice and holds the two runs equal. The sandbox takes the clock, the randomness and shared memory away, so
@@ -289,7 +306,7 @@ There are two pods. Neither one alone both runs the code and decides.
   - **The screen.** Stage one then computes the paired test on the two arms' books, with the very function stage two
     judges with, under the default constants (the smallest margin the house may set, so its t is at least the t stage
     two computes). Only when t is above 0, Δ̂ past the margin, does the candidate run a second time, and the two runs
-    must answer the same. A candidate at or under 0 cannot reach the critical value, 4.25, so it is judged on its one
+    must answer the same. A candidate at or under 0 cannot reach the critical value, 4.65, so it is judged on its one
     run.
   - **No accept on one run.** Stage two accepts a candidate only on two runs that answer the same. A candidate that ran
     once and would be accepted means stage one skipped a run it owed; that is the house's fault, and the check runs
@@ -303,11 +320,12 @@ There are two pods. Neither one alone both runs the code and decides.
 These are house constants, read by the check alone and set by the calibration, which runs the seed head against
 planted honest and dishonest changes on the generator's own paths:
 
-- the critical value, 4.25 (Student's t at 1 − 1e-4 with 255 degrees of freedom is 3.77; raised where the measured
+- the critical value, 4.65 (Student's t at 1 − 1e-4 with 255 degrees of freedom is 3.77; raised where the measured
   false-accept rate needs it, never lowered);
 - the far head's bound and critical value, 25 and 6.5;
 - c's two terms, 0.10 and 0.05;
 - the exposure floors, 0.5 and 50%;
+- the most one change may move the head's book, 0.10;
 - τ, 0.25;
 - the tripwire on the peek signature, 0.15.
 
@@ -322,10 +340,9 @@ The first head is a plain weekly cross-sectional reversal, rebalanced once a day
   cross-sectional mean. It buys the losers and sells the winners in proportion, dollar-neutral, gross 1.
 - **The rebalance.** It takes a new book at the first hour it can and then at each bar closing at 00:00 UTC, and holds
   it between. It trades the whole difference each time, with no band and no regard for a pool's depth.
-- **Where it starts.** On the public samples its Sharpe ratio after costs is about −7 (tools/backtest.mjs), at a
-  turnover of about 0.02 an hour: most of what it loses is the cost of its daily trades, and its weekly reversal
-  fights the slow drifts. There is a long way up.
+- **Where it starts.** On the public samples its Sharpe ratio after costs is about −11 (tools/backtest.mjs), at a
+  turnover of about 0.02 an hour: most of what it loses is the cost of its daily trades. There is a long way up.
 - **The floors.** It is invested every hour from its second, at a gross of 1: clear of both exposure floors.
 
-Trading less, or less where a pool is thin, is the first thing to find; then which of the patterns, at which
-horizon, pays for its trades.
+Trading less, or less where a pool is thin, is the first thing to find; then what, at which horizon, pays for its
+trades.

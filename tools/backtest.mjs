@@ -1,6 +1,6 @@
 // The public in-sample backtester: a candidate strategy (and, with --head, the head it would be checked against) over
 // the published sample paths in data/samples/, through the same engine (tools/engine.mjs) the desk's check uses.
-// IN-SAMPLE: the samples are public, drawn from a public prior with public seeds; a number here proves nothing. The
+// IN-SAMPLE: the samples are public, drawn from a prior of their own with public seeds; a number here proves nothing. The
 // desk decides on paths it generates fresh for your pull request from its own hidden prior (DESIGN.md "The markets"),
 // none of which any sample shares.
 //
@@ -24,9 +24,11 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { booksOf, collectDecisions, judgePaths, marketOfSample } from './engine.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-/** The check's critical value (campaign.yaml MAKEFUN_CRITICAL_T, verify.mjs CALIBRATED_CRITICAL): Student's t at 255 df is
- *  3.77, raised by the calibration. */
-export const CHECK_CRITICAL = 4.25;
+/** The check's critical value (campaign.yaml MAKEFUN_CRITICAL_T, never under verify.mjs CALIBRATED_CRITICAL): Student's t
+ *  at 255 df is 3.77, raised by the calibration. */
+export const CHECK_CRITICAL = 4.65;
+/** The most one change may move the head's book on the check's paths (campaign.yaml MAKEFUN_MAX_MOVE; engine.mjs movedOf). */
+export const CHECK_MAX_MOVE = 0.1;
 const FLAGS = new Set(['--candidate', '--head', '--data', '--paths']);
 
 export function parseArgs(argv) {
@@ -70,10 +72,11 @@ export async function backtest(opts) {
   const markets = readSamples(opts.data, opts.paths);
   const cand = armBooks(await strategyOf(opts.candidate), markets);
   const head = opts.head === null ? cand : armBooks(await strategyOf(opts.head), markets);
-  const j = judgePaths(markets, head.books, cand.books);
+  const j = judgePaths(markets, head.books, cand.books, { maxMove: CHECK_MAX_MOVE });
   const out = { in_sample: true, samples: markets.length, candidate: { ...j.arms.candidate, deterministic: cand.deterministic }, floors: j.floors };
   if (opts.head !== null) {
     out.head = { ...j.arms.head, deterministic: head.deterministic };
+    out.move = j.move;
     out.test = j.test;
     out.costs = { delta_stress: j.costs.delta_stress, turnover_ratio: j.costs.turnover_ratio, retest: j.costs.retest, pass: j.costs.pass };
     out.peek = j.peek;
@@ -94,6 +97,7 @@ function print(r) {
   if (r.head) {
     const t = r.test;
     lines.push(arm('head', r.head));
+    lines.push(`move       ${f(r.move.moved, 4)} of the head's book here; a check refuses a change past ${f(r.move.max, 2)} on its own paths: ${r.move.pass ? 'pass, aim a little under it' : 'FAIL'}`);
     lines.push(`test       Δ̂ ${f(t.delta)}, SE ${f(t.se)} (path clusters), margin ${f(t.margin)}, t ${f(t.t)} against ${f(t.critical)} at ${t.df} df here; the check's ${f(r.check_critical)}; ρ ${f(t.rho, 4)}${t.issue ? ` (${t.issue})` : ''}`);
     lines.push(`costs      Δ̂ at 2x ${f(r.costs.delta_stress)}, turnover ${f(r.costs.turnover_ratio)}x the head's${r.costs.retest ? ', the whole test again at 2x' : ''}: ${r.costs.pass ? 'pass' : 'FAIL'}`);
     lines.push(`peek       ic_hour ${f(r.peek.ic_hour)} (the check holds an accept past 0.15), ic_day ${f(r.peek.ic_day)}; shrunk gain ${f(r.shrunk)}, class ${r.class ?? 'none'}`);

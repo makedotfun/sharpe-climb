@@ -19,6 +19,7 @@ const HALF_LIVES = [[8, 0.02], [16, 0.025], [32, 0.025], [64, 0.02], [128, 0.01]
 const LEVEL_SPREAD = 0.018; // how far the spread's level lies from where the path starts
 const OWN_DRIFT = 4; // annual drift of JITOSOL alone, in units of its own volatility
 const AHEAD = 100; // hours over which the expected move is averaged
+const SPEED_HALF_LIFE = 336; // hours: an old hour's say about the speed halves over a fortnight
 
 // Own moves of both in every whole hour, the market read from the seven others of JITOSOL, and what is left unsure of it.
 function ownMoves({ n, r, iv, mv, beta, ok }) {
@@ -54,7 +55,8 @@ function sumHours({ n, r, iv, beta, ok, stress }, { jito, sol, unsure, link }, u
     if (!ok[t]) continue;
     const k = link * sqrt(iv[row + JITOSOL] / iv[row + SOL]), y = jito[t] - k * sol[t];
     const s2 = (1 - link * link) * iv[row + JITOSOL] + (beta[JITOSOL] - k * beta[SOL]) ** 2 * unsure[t];
-    const score = (NU + 1) / (NU + y * y / s2) * y / s2, d = unit * (stress[t] ? IN_STRESS : 1), w = INFORMATION / s2;
+    const keep = exp(-(n - 1 - t) * 0.6931471805599453 / SPEED_HALF_LIFE);
+    const score = keep * (NU + 1) / (NU + y * y / s2) * y / s2, d = unit * (stress[t] ? IN_STRESS : 1), w = keep * INFORMATION / s2;
     q.x += score * x;
     q.d += score * d;
     q.xx += w * x * x;

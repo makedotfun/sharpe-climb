@@ -712,10 +712,27 @@ export function armFigures(books) {
 }
 
 /**
- * The bar over K paths, in verify's order after scope and the run: the floors, the test, the costs. `markets` one per
+ * How far a change moves the head's book: the mean over every scored hour of every path of the sum over the symbols of
+ * |its weight - the head's weight|, both books as held after the hour's decision (whole micro-weights in, a weight out).
+ */
+export function movedOf(head, candidate) {
+  let sum = 0;
+  let hours = 0;
+  head.forEach((books, p) =>
+    books.forEach((w, j) => {
+      hours += 1;
+      for (let i = 0; i < w.length; i++) sum += Math.abs(candidate[p][j][i] - w[i]);
+    }),
+  );
+  return hours === 0 ? 0 : sum / hours / WEIGHT_SCALE;
+}
+
+/**
+ * The bar over K paths, in verify's order after scope and the run: the floors, the move, the test, the costs. `markets` one per
  * path; head and candidate one array of books per path; options as pairedTestOfSums's plus { feeBps, minMeanGross,
- * minInvestedShare, costStress, maxTurnoverRatio, tau }. Every figure, the peek signature (`peek`), and `failed`: the
- * first row missed ('floors', 'test', 'costs') or null.
+ * minInvestedShare, maxMove (the most a change may move the head's book, movedOf; null: no limit), costStress,
+ * maxTurnoverRatio, tau }. Every figure, the peek signature (`peek`), and `failed`: the first row missed ('floors',
+ * 'move', 'test', 'costs') or null.
  */
 export function judgePaths(markets, head, candidate, options = {}) {
   need(Array.isArray(markets) && markets.length >= 2 && head.length === markets.length && candidate.length === markets.length, 'the bar needs two paths or more, and both arms on every one');
@@ -726,14 +743,17 @@ export function judgePaths(markets, head, candidate, options = {}) {
   const arms = Object.fromEntries(Object.entries(books).map(([k, v]) => [k, armFigures(v)]));
   const c = arms.candidate;
   const floors = { mean_gross: c.mean_gross, invested_share: c.invested_share, pass: c.mean_gross >= (options.minMeanGross ?? MIN_MEAN_GROSS) && c.invested_share >= (options.minInvestedShare ?? MIN_INVESTED_SHARE) };
+  const moved = movedOf(head, candidate);
+  const maxMove = options.maxMove ?? null;
+  const move = { moved, max: maxMove, pass: maxMove === null || moved <= maxMove };
   const returns = (k) => books[k].map((b) => b.returns);
   const test = pairedTest(returns('candidate'), returns('head'), options);
   const stressed = pairedTest(returns('candidate_stress'), returns('head_stress'), options);
   const ratio = arms.head.turnover > 0 ? c.turnover / arms.head.turnover : c.turnover > 0 ? Infinity : 1;
   const retest = ratio > (options.maxTurnoverRatio ?? MAX_TURNOVER_RATIO);
   const costs = { delta_stress: stressed.delta, turnover_ratio: ratio, retest, stressed, pass: stressed.delta !== null && stressed.delta > 0 && (!retest || stressed.accept) };
-  const failed = !floors.pass ? 'floors' : !test.accept ? 'test' : !costs.pass ? 'costs' : null;
+  const failed = !floors.pass ? 'floors' : !move.pass ? 'move' : !test.accept ? 'test' : !costs.pass ? 'costs' : null;
   const shrunk = test.se === null || test.delta === null ? null : shrunkGain(test.delta, test.se, options.tau ?? SHRINK_TAU);
   const peek = peekSignature(markets, head, candidate);
-  return { arms, floors, test, costs, peek, failed, shrunk, class: failed === null && shrunk !== null ? classOf(shrunk) : null };
+  return { arms, floors, move, test, costs, peek, failed, shrunk, class: failed === null && shrunk !== null ? classOf(shrunk) : null };
 }

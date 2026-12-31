@@ -39,7 +39,8 @@
 //        differently between its runs (blame `candidate`), or its books are off
 //        their shape (one run or two, every one ok and alike)
 //   3. the candidate's mean gross exposure under MAKEFUN_MIN_MEAN_GROSS, or its   REJECTED test_failed
-//        invested share under MAKEFUN_MIN_INVESTED_SHARE (the floors)
+//        invested share under MAKEFUN_MIN_INVESTED_SHARE (the floors); or the change moves
+//        the head's book by more than MAKEFUN_MAX_MOVE (the limit, engine.mjs movedOf)
 //   4. t = (Δ̂ − c) / SE under the critical value, or no t (an arm with no       REJECTED not_reproduced ("below the
 //        variance, the arms alike every hour); c = max(0.10, 0.05 max(Ŝ_head,       improvement bar")
 //        0)), SE by path clusters; against a head with |Ŝ_head| past
@@ -80,6 +81,8 @@
 //   MAKEFUN_FAR_CRITICAL_T      the least critical value against a far head, 6.5
 //   MAKEFUN_MARGIN_FLOOR        c's floor, 0.10                  MAKEFUN_MARGIN_SHARE   c's share of max(Ŝ_head, 0), 0.05
 //   MAKEFUN_MIN_MEAN_GROSS      0.5                              MAKEFUN_MIN_INVESTED_SHARE  0.5
+//   MAKEFUN_MAX_MOVE            the most one change may move the head's book, at most 0.10: the mean over the scored hours of
+//                               the sum over the symbols of |its weight − the head's|. Unset: no limit (the first markets)
 //   MAKEFUN_SHRINK_TAU          τ of the shrunk gain, 0.25
 //   MAKEFUN_PEEK_IC             the tripwire on an accept's peek signature, 0.15 (in (0, 1])
 //
@@ -88,7 +91,7 @@
 // the digest of the paths' digests), the constants as read, the scope, the gate, each arm's books' digest and how many
 // runs it ran (run.runs), and once the run is judged the figures: per arm (and per arm at 2x costs) the Sharpe ratio
 // over all scored hours, mean gross exposure, invested share, turnover, cost per path and the per-path Sharpe's
-// spread; the floors; the test (Δ̂, SE, t, ρ, the margin, the critical value, its degrees of freedom, whether the head
+// spread; the floors; how far the change moves the head's book; the test (Δ̂, SE, t, ρ, the margin, the critical value, its degrees of freedom, whether the head
 // was far); the costs; the peek signature against its tripwire; the shrunk gain and the class.
 
 import { createHash } from 'node:crypto';
@@ -120,11 +123,11 @@ export const DEDUP_PREFIX = 'change:';
 export const BASE = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 /** The one-sided normal quantile at 1 − 1e-4 (Student's t is above it at any df). */
 export const NORMAL_CRITICAL = 3.719;
-/** The critical value the calibration set (CALIBRATION.md "The third design"): every planted null family's resampled
- *  false-accept rate held 1 in 10,000 at its 95% bound there, and at none lower on the grid. No check runs under it. */
+/** The critical value the calibration set for the first markets (CALIBRATION.md "The third design"), from the
+ *  families of changes planted then. No check runs under it; a campaign may ask more (campaign.yaml). */
 export const CALIBRATED_CRITICAL = 4.25;
 
-/** Each house constant: its default (null: computed from the layout) and the least value the campaign's bar allows. */
+/** Each house constant: its default (null: computed from the layout; for the move, no limit) and the least value the campaign's bar allows. */
 export const CONSTANTS = Object.freeze({
   MAKEFUN_CRITICAL_T: { key: 'critical', def: null, min: CALIBRATED_CRITICAL },
   MAKEFUN_FAR_HEAD_SHARPE: { key: 'far_sharpe', def: String(FAR_HEAD_SHARPE), min: 0, open: true, max: FAR_HEAD_SHARPE },
@@ -133,6 +136,7 @@ export const CONSTANTS = Object.freeze({
   MAKEFUN_MARGIN_SHARE: { key: 'margin_share', def: '0.05', min: 0.05 },
   MAKEFUN_MIN_MEAN_GROSS: { key: 'min_mean_gross', def: '0.5', min: 0.5, max: 1 },
   MAKEFUN_MIN_INVESTED_SHARE: { key: 'min_invested_share', def: '0.5', min: 0.5, max: 1 },
+  MAKEFUN_MAX_MOVE: { key: 'max_move', def: null, min: 0, open: true, max: 0.1 },
   MAKEFUN_SHRINK_TAU: { key: 'tau', def: '0.25', min: 0, open: true },
   MAKEFUN_PEEK_IC: { key: 'peek_ic', def: '0.15', min: 0, open: true, max: 1 },
 });
@@ -331,6 +335,17 @@ export function armShapeIssue(arm, markets, runs = [RUNS, RUNS]) {
   return null;
 }
 
+/**
+ * How long the head's run took, {ms, of_ms} (its longest run and its budget), as stage one timed it; null where its runner
+ * names no budget of the head's. The desk watches it; no verdict reads it.
+ */
+export function headTimeOf(result) {
+  const of = isObject(result.budgets) ? result.budgets.head_run_ms : undefined;
+  const runs = isObject(result.arms?.head) && Array.isArray(result.arms.head.runs) ? result.arms.head.runs : [];
+  const ms = Math.max(0, ...runs.map((r) => (isObject(r) && Number.isFinite(r.wall_ms) ? r.wall_ms : 0)));
+  return Number.isSafeInteger(of) && of > 0 && ms > 0 ? { ms: Math.round(ms), of_ms: of } : null;
+}
+
 const failureText = (arm) => {
   const f = isObject(arm.failure) ? arm.failure : {};
   const kind = typeof f.kind === 'string' ? f.kind : arm.status;
@@ -374,6 +389,7 @@ export function figuresOf(j, k) {
     head_stress: armFiguresOf(j.arms.head_stress),
     candidate_stress: armFiguresOf(j.arms.candidate_stress),
     floors: { mean_gross: num(j.floors.mean_gross), invested_share: num(j.floors.invested_share), min_mean_gross: k.min_mean_gross, min_invested_share: k.min_invested_share, pass: j.floors.pass },
+    move: { moved: num(j.move.moved), max: k.max_move, pass: j.move.pass },
     test: testFigures(j.test),
     costs: { multiplier: COST_STRESS, delta_stress: num(j.costs.delta_stress), turnover_ratio: num(j.costs.turnover_ratio), max_turnover_ratio: MAX_TURNOVER_RATIO, retest: j.costs.retest, stressed: testFigures(j.costs.stressed), pass: j.costs.pass },
     peek: { ic_hour: num(j.peek.ic_hour), ic_day: num(j.peek.ic_day), hit_rate: num(j.peek.hit_rate), hit_hours: j.peek.hit_hours, tripwire: k.peek_ic },
@@ -386,7 +402,7 @@ export function figuresOf(j, k) {
 const pct = (x) => `${fmt(x * 100)}%`;
 
 /** The engine options of the constants `k`. */
-export const judgeOptions = (k) => ({ critical: k.critical, farSharpe: k.far_sharpe, farCritical: k.far_critical, marginFloor: k.margin_floor, marginShare: k.margin_share, minMeanGross: k.min_mean_gross, minInvestedShare: k.min_invested_share, tau: k.tau });
+export const judgeOptions = (k) => ({ critical: k.critical, farSharpe: k.far_sharpe, farCritical: k.far_critical, marginFloor: k.margin_floor, marginShare: k.margin_share, minMeanGross: k.min_mean_gross, minInvestedShare: k.min_invested_share, maxMove: k.max_move, tau: k.tau });
 
 /**
  * Stage one's screen (THE RUNS; tools/run.mjs THE ARMS): t of the bar's paired test, from judgePaths as judgeBar
@@ -411,6 +427,9 @@ export function judgeBar(markets, head, candidate, k, key) {
   const sharpes = `candidate ${fmt(t.sharpe_candidate)}, head ${fmt(t.sharpe_head)}, annualised over ${t.paths} paths of ${markets[0].window} scored hours`;
   if (j.failed === 'floors') {
     return out('REJECTED', 'test_failed', `the candidate's mean gross exposure is ${fmt(j.floors.mean_gross)} and it is invested on ${pct(j.floors.invested_share)} of the ${t.hours} scored hours: the floors are a mean gross of at least ${k.min_mean_gross} and invested on at least ${pct(k.min_invested_share)} of the hours`);
+  }
+  if (j.failed === 'move') {
+    return out('REJECTED', 'test_failed', `the change moves the head's book by ${fmt(j.move.moved)}, past the limit of ${fmt(k.max_move)}: the mean over the scored hours of the sum over the symbols of |its weight − the head's weight|. Nothing is said of its gain: mix its weights with the head's until it moves it by less, and send the rest as a later change`);
   }
   if (j.failed === 'test') {
     const far = t.far ? ` (at least ${k.far_critical}: the head's |Sharpe| is past ${k.far_sharpe}, where the test's size needs more)` : '';
@@ -463,7 +482,7 @@ export function readJob(input) {
  * `env` the house constants, `gate` the static gate (gate/gate.mjs runGate, loaded when first needed).
  */
 export async function runVerify({ input, base = BASE, output, env = process.env, gate }) {
-  const manifest = { schema: MANIFEST_SCHEMA, synthetic: null, constants: null, scope: null, gate: null, run: null, figures: null, audit: {} };
+  const manifest = { schema: MANIFEST_SCHEMA, synthetic: null, constants: null, scope: null, gate: null, head_time: null, run: null, figures: null, audit: {} };
   const done = (outcome, reason_class, detail, extra = {}) => ({ manifest, verdict: { outcome, reason_class, detail, ...extra } });
   const j = readJob(input);
   if (j.issue) return done('FAULT', 'verify_fault', j.issue);
@@ -491,6 +510,7 @@ export async function runVerify({ input, base = BASE, output, env = process.env,
   const rr = readResult(input, job, { s: m.s, paths: g.paths, trees: ct.trees }, 'check');
   if (rr.issue) return done('FAULT', 'verify_fault', rr.issue);
   manifest.audit.result_sha256 = rr.sha256;
+  manifest.head_time = headTimeOf(rr.result);
   if (rr.result.fault !== null && rr.result.fault !== undefined) return done('FAULT', 'verify_fault', `stage one names a fault of the house's (${String(rr.result.fault).slice(0, 80)}): ${['head', 'candidate'].map((a) => (isObject(rr.result.arms[a]) ? `${a} ${failureText(rr.result.arms[a])}` : `${a} absent`)).join('; ')}`);
   const head = armOf(rr.result.arms.head, markets, 'head', null, rr.everyTwice);
   if (head.fault) return done('FAULT', 'verify_fault', head.fault);

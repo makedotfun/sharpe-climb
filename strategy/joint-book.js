@@ -3,6 +3,7 @@
 // with their phases, JITOSOL's way back to SOL). Both go into one mean-variance problem, so costs, the gross limit and the
 // hedge are settled once, on the result.
 import { driftAhead } from './drift-phases.js';
+import { ouDriftAhead } from './ou-drift.js';
 import { JITOSOL, readPair, SOL } from './pair.js';
 import { SYMBOLS } from './universe.js';
 import { barVariance, createVolatility } from './volatility.js';
@@ -29,6 +30,9 @@ const MARKET_VARIANCE = 1.13 - FILL_NOISE; // with jumps, per unit of the model'
 const OWN_VARIANCE = 1.53 - FILL_NOISE / 3; // the same for an own level, the scale of a Student shock
 const LINKED_VARIANCE = 0.7; // part of the pair's own variance that its shared shocks explain at a correlation of one
 const PAIR_SWEEPS = 5;
+const OU_EVERY = 2;
+const OU_HOLD = 85;
+const HEAD_ANCHOR = 220;
 
 // Best weight of one symbol for 0.5 v x^2 - g x + k |x - held| + price |x|: the better of a long and a short position.
 function leg(g, v, k, held, price) {
@@ -102,22 +106,32 @@ function impliedReturns(book, { beta, market, idio, shared }) {
 /** `observe` takes every closed hour, `decide` returns the target weights, or null before the warm-up is over. */
 export function createJointBook() {
   const vol = createVolatility(), variance = new Float64Array(M);
-  let held = new Float64Array(M), elapsed = -1, stressed = 0;
+  let headHeld = new Float64Array(M), held = new Float64Array(M), elapsed = -1, stressed = 0;
 
-  function target(costs, reference) {
-    vol.fit();
+  function targetHead(costs, reference) {
     const view = outlook(vol, forecast(vol), stressed), implied = impliedReturns(reference, view);
     const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + REFERENCE;
     const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
     const hold = HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
     return bestBook({
       mu: view.mu.map((x, i) => x + REFERENCE * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
+      held: headHeld, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
+    });
+  }
+
+  function targetAnchored(costs) {
+    const pair = readPair(vol), drift = ouDriftAhead(vol);
+    const view = outlook(vol, { drift, link: pair.link }, stressed), implied = impliedReturns(headHeld, view);
+    const aversion = AVERSION * (stressed ? STRESS_AVERSION : 1) + HEAD_ANCHOR;
+    const left = min(1, max(0.1, (WINDOW - elapsed) / WIND_DOWN));
+    const hold = OU_HOLD * cbrt((vol.n + 1) / WARMUP) * left * (stressed ? STRESS_HOLD : 1);
+    return bestBook({
+      mu: view.mu.map((x, i) => x + HEAD_ANCHOR * implied[i]), v: view.idio.map((x) => aversion * x), k: costs.map((c) => c / hold),
       held, beta: view.beta, factor: aversion * view.market, cross: aversion * view.shared,
     });
   }
 
   return {
-    // seen: hour of the day, log returns r, whether the bars are whole, and the common switch of the pools' depth
     observe(hour, logClose, { r, ok, edge, hour: hourOfDay }) {
       for (let i = 0; i < M; i++) {
         const { o, h, l } = hour.bars[SYMBOLS[i]];
@@ -129,10 +143,17 @@ export function createJointBook() {
       if (vol.n < WARMUP - 1) return null;
       const now = vol.stress[vol.n - 1];
       elapsed++;
-      if (elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0) {
+      const headTick = elapsed === 0 || now !== stressed || hourOfDay % EVERY === 0;
+      const ouTick = headTick || hourOfDay % OU_EVERY === 0;
+      if (ouTick) {
         stressed = now;
-        const next = target(costs, SYMBOLS.map((s) => book[s] || 0));
-        if (next.every(Number.isFinite)) held = next;
+        vol.fit();
+        if (headTick) {
+          const nextH = targetHead(costs, SYMBOLS.map((s) => book[s] || 0));
+          if (nextH.every(Number.isFinite)) headHeld = nextH;
+        }
+        const nextC = targetAnchored(costs);
+        if (nextC.every(Number.isFinite)) held = nextC;
       }
       return held;
     },

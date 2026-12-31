@@ -23,8 +23,10 @@ const STRESS_HOURS = 24;
 const PROFILE_START = { c: -0.12, s: -0.09 }; // highest near 14:30 UTC
 const PROFILE_HOURS = 60;
 const BURN = 12; // hours the recursions need to forget their start
+const COS = Array.from({ length: 24 }, (_, h) => cos(PI * h / 12));
+const SIN = Array.from({ length: 24 }, (_, h) => sin(PI * h / 12));
 const FIRST_ROUNDS = 10;
-const ROUNDS = 2;
+const ROUNDS = 1;
 // An hour is twelve five-minute steps and a bar opens after the first: the mean Rogers-Satchell term of such an hour and
 // the variance of its first step around the straight line, both per unit of hourly variance.
 const RANGE_MEAN = 0.5566;
@@ -55,16 +57,20 @@ function start(s) {
   s.ready = true;
 }
 
-// One causal pass: the conditional variance of the market (mv) and of every own part (iv) in each hour.
-function filter(s) {
+// One causal pass: the conditional variance of the market (mv) and of every own part (iv) in each hour, from the first one
+// or from where the last pass stopped.
+function filter(s, from = 0) {
   const { n, r, hod, stress, lift, beta, own, market, mv, iv, shape, hi, z, ok } = s;
-  for (let h = 0; h < 24; h++) shape[h] = exp(2 * (s.profile.c * cos(PI * h / 12) + s.profile.s * sin(PI * h / 12)));
-  let hm = 1;
-  hi.fill(1);
-  z.fill(0);
-  s.zm = 0;
-  s.hours = 0;
-  for (let t = 0; t < n; t++) {
+  if (from === 0) {
+    for (let h = 0; h < 24; h++) shape[h] = exp(2 * (s.profile.c * COS[h] + s.profile.s * SIN[h]));
+    s.hm = 1;
+    hi.fill(1);
+    z.fill(0);
+    s.zm = 0;
+    s.hours = 0;
+  }
+  let hm = s.hm;
+  for (let t = from; t < n; t++) {
     const level = shape[hod[t]] * (stress[t] ? s.stressed ** 2 : lift[t]), row = t * M, m = market * hm * level;
     const use = t >= BURN && ok[t] ? 1 : 0;
     let num = 0, den = 1 / m;
@@ -86,6 +92,7 @@ function filter(s) {
     }
   }
   s.hm = hm;
+  s.passed = n;
 }
 
 // The bar ranges fix every symbol's total level as a line, own = p - q * (multiple of the market level), and with it the
@@ -110,7 +117,7 @@ function readRanges(s) {
       q[i] += w * m * u;
       b[i] += w * u * u;
     }
-    const off = 0.5 * (min(x, 4) - 1), c = cos(PI * hod[t] / 12), g = sin(PI * hod[t] / 12);
+    const off = 0.5 * (min(x, 4) - 1), c = COS[hod[t]], g = SIN[hod[t]];
     sum[stress[t]] += x;
     count[stress[t]]++;
     cc += c * c;
@@ -182,10 +189,11 @@ function fitBetas(s) {
   for (let i = 0; i < M; i++) beta[i] /= mean;
 }
 
-/** State of the model: `push` adds one closed hour, `fit` refits levels, betas, profile and stress on all of them. */
+/** State of the model: `push` adds one closed hour, `fit` refits levels, betas, profile and stress on all of them, and
+ * `follow` only carries the variances on to the last hour, at the levels of the last fit. */
 export function createVolatility() {
   const s = {
-    n: 0, hours: 0, zm: 0, hm: 1, market: 0, stressed: STRESS_START, profile: { ...PROFILE_START }, ready: false, edge: 0,
+    n: 0, hours: 0, passed: 0, zm: 0, hm: 1, market: 0, stressed: STRESS_START, profile: { ...PROFILE_START }, ready: false, edge: 0,
     r: new Float64Array(HOURS * M), v: new Float64Array(HOURS * M), iv: new Float64Array(HOURS * M), mv: new Float64Array(HOURS),
     hod: new Uint8Array(HOURS), ok: new Uint8Array(HOURS), stress: new Uint8Array(HOURS), shape: new Float64Array(24),
     beta: Float64Array.from(BETA_START), own: new Float64Array(M), hi: new Float64Array(M), z: new Float64Array(M),
@@ -208,6 +216,10 @@ export function createVolatility() {
     if (!s.ready) start(s);
     for (let k = 0; k < rounds; k++) { filter(s); fitLevels(s); fitBetas(s); readTrendLevel(s); }
     filter(s);
+  };
+  s.follow = () => {
+    for (let t = s.passed; t < s.n; t++) s.lift[t] = s.stress[t] ? 1 : s.liftNow;
+    filter(s, s.passed);
   };
   return s;
 }

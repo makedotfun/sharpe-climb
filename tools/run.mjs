@@ -53,7 +53,7 @@
 //   - load_ms  a path's load: the modules' evaluation and createStrategy() (10 s);
 //   - hour_ms  one hour's answer, from its line written to its answer read (2 s);
 //   - run_ms   one run, start to last answer of the last path (180 s); a check's three runs at most (head, candidate,
-//              candidate) 567 s, a tree run's two 414 s. The campaign names its own (campaign.yaml run_cmd: --run-ms,
+//              candidate) 720 s, a tree run's two 720 s. The campaign names its own (campaign.yaml run_cmd: --run-ms,
 //              --hour-ms). The head's run has HEAD_RUN_SHARE times it, a check's and a tree run's alike: the head runs on
 //              every check's machine, a slow one too.
 // The child's vm stops the strategy at load_ms or hour_ms; the runner kills the child (SIGKILL) GRACE_MS past either,
@@ -112,7 +112,7 @@ export const RUNS = 2;
 /** A check's head arm's runs: its determinism is the whole-tree check's proof (THE ARMS). */
 export const HEAD_RUNS = 1;
 /** The head's whole-run budget over a candidate's (THE BUDGETS). */
-export const HEAD_RUN_SHARE = 1.15;
+export const HEAD_RUN_SHARE = 2;
 /** The child's heap: two of them never run at once, and the seat has 4 GiB. */
 export const HOST_HEAP_MB = 1024;
 /** The most paths one child process runs before a new one takes over (THE MEMORY). */
