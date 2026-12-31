@@ -15,9 +15,9 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const MOM_REB_MS = 168 * HOUR_MS;
 const QP_MS = 24 * HOUR_MS;
-const ANCHOR_W = 0.35;
-const ANCHOR_MOM = 0.2;
-const PRIM_MOM = 0.06;
+const ANCHOR_W = 0.5;
+const ANCHOR_MOM = 0;
+const PRIM_MOM = 0;
 const MOM_DAMP = 0.55;
 const QP_CAP = 1.0;
 const ANCHOR_GAMMA = 12.2;
@@ -28,7 +28,7 @@ const INIT_L2 = 2.4;
 const DAILY_L2 = 1.8;
 const L2_EXIT_MULT = 0.35;
 const MIN_WARMUP = 168;
-const OUTER_HEAD_W = 0.3;
+const OUTER_HEAD_W = 0.6;
 const RAW_HEAD_W = 0.5;
 
 function estimateCost(symbol, bar) {
@@ -154,7 +154,7 @@ function createBaselineSleeve() {
         const pCov = stressCovariance(drift);
         const l2Enter = qpReady ? DAILY_L2 : INIT_L2;
         const l2Exit = qpReady ? DAILY_L2 * L2_EXIT_MULT : INIT_L2;
-        const nextP = solveL1QP(pMu, pCov, costs, primQp, PRIM_GAMMA / conf, cm, QP_CAP, l2Enter, l2Exit, primWork);
+        const nextP = solveL1QP(pMu, pCov, costs, primQp, PRIM_GAMMA / Math.sqrt(conf), cm, QP_CAP, l2Enter, l2Exit, primWork);
         primWork = primQp;
         primQp = nextP;
         qpReady = true;

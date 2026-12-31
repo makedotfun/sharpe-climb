@@ -6,7 +6,7 @@ import { SYMBOLS } from './universe.js';
 const M = SYMBOLS.length;
 const IDX_JITO = 2;
 const IDX_SOL = 5;
-const DRIFT_DECAY = Math.exp(-Math.LN2 / 144);
+const DRIFT_DECAY = Math.exp(-Math.LN2 / 288);
 const ALPHA_VS = 1 - Math.exp(-Math.LN2 / 48);
 const ALPHA_VF_UP = 1 - Math.exp(-Math.LN2 / 4);
 const ALPHA_VF_DN = 1 - Math.exp(-Math.LN2 / 16);
