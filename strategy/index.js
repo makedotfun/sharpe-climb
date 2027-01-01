@@ -6,7 +6,7 @@ import { applyAdaptiveBand, stepChallengerQP } from './challenger.js';
 import { createChallengerState, snapshotPreDrift, updateChallengerState } from './challenger-state.js';
 import { createDriftState, driftAlpha, driftConfidence, updateDriftState } from './drift.js';
 import { createJointBook } from './joint-book.js';
-import { createJointStep } from './joint-step.js';
+import { createSecondJoint } from './second-joint.js';
 import { createOverlay } from './overlay.js';
 import { createOwnDrifts } from './own-drift.js';
 import { solveL1QP } from './optimizer.js';
@@ -254,7 +254,7 @@ export function createStrategy() {
 
   const driftTilt = createDriftTilt();
   const tideStep = createTideStep();
-  const jointStep = createJointStep();
+  const jointStep = createSecondJoint();
   const headStrategy = {
     onBar(hour) {
       for (let i = 0; i < M; i++) {
