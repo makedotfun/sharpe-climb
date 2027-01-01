@@ -2,7 +2,6 @@
 // Extracts GLS beta-adjusted cross-sectional returns and cross-sectionally demeaned pool depth trends,
 // adapts component weights online via causal t-statistics, and solves a cost-aware L1 trust-region QP
 // inside a strict L1 ball around the base strategy book.
-import { createBothDrifts } from './both-drifts.js';
 import { cheapest, distance, grossOf, settle } from './descent.js';
 import { createLean } from './lean.js';
 import { SYMBOLS } from './universe.js';
@@ -13,7 +12,7 @@ const GRID = 1000000;
 const HOUR_MS = 3600000;
 const EVERY = 6;
 const CAP = 0.095;
-const LAMBDA = 32;
+const LAMBDA = 51.2;
 const HOLD = 16;
 const ENTRY_MULT = 1.4;
 const HEAD_ANCHOR = 0.55;
@@ -168,8 +167,8 @@ function updateDepthState(st, xLogD) {
   }
 }
 
-/** Create causal trust-region overlay state for fast-drift and pool liquidity-flow alpha; readOwnDrifts gives own-drift.js's reading of an hour. */
-export function createOverlay(readOwnDrifts) {
+/** Create causal trust-region overlay state for fast-drift and pool liquidity-flow alpha. */
+export function createOverlay() {
   const st = {
     lpPrev: new Float64Array(M),
     varSlow: new Float64Array(M).fill(1e-4),
@@ -188,14 +187,13 @@ export function createOverlay(readOwnDrifts) {
     tmpDiff: new Float64Array(M),
     nObs: 0,
   };
-  const lean = createLean(readOwnDrifts), both = createBothDrifts(readOwnDrifts);
-  let sigma = null, held = new Float64Array(M), ready = false, carried = false, hasHeld = false, elapsed = -1;
+  const lean = createLean();
+  let held = new Float64Array(M), ready = false, carried = false, hasHeld = false, elapsed = -1;
 
   function observe(hour, lp) {
     const logD = new Float64Array(M), xLogD = new Float64Array(M);
     let filled = false, meanD = 0;
     lean.observe(hour);
-    both.observe(hour, lp);
     for (let i = 0; i < M; i++) {
       const bar = hour.bars[SYMBOLS[i]];
       if (bar.filled) filled = true;
@@ -226,7 +224,7 @@ export function createOverlay(readOwnDrifts) {
     const hVec = Float64Array.from(SYMBOLS, (s) => headBook[s] || 0);
     if (!hasHeld) { held.set(hVec); hasHeld = true; }
     if (elapsed === 0 || ((hourT / HOUR_MS) % 24) % EVERY === 0) {
-      sigma = buildCovariance(st.covMat, st.varFast, st.varSlow);
+      const sigma = buildCovariance(st.covMat, st.varFast, st.varSlow);
       const muV2 = new Float64Array(M), muEff = new Float64Array(M);
       addWeightedSignal(muV2, st.prevMom, MOM_WTS, st.momPnl, st.momVar, MOM_SCALE, 0.05, 0.70, st.covMat);
       addWeightedSignal(muV2, st.prevDep, DEP_WTS, st.depPnl, st.depVar, DEP_SCALE, 0.0, 0.65, st.covMat);
@@ -241,7 +239,7 @@ export function createOverlay(readOwnDrifts) {
     } else {
       held = clampToBall(held, hVec, CAP);
     }
-    return both.decide(lean.decide(quantiseGuarded(held, headBook), costs), sigma, costs);
+    return lean.decide(quantiseGuarded(held, headBook), costs);
   }
 
   return { observe, decide };
