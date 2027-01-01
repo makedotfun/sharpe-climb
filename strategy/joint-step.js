@@ -11,12 +11,12 @@ const OWN = 0.3;
 const OWN_NEXT = 0.28;
 const CURRENTS = 0.17;
 const TRUST = 0.17;
-const AVERSION = 240;
-const DEPARTURE = 40;
+const AVERSION = 190;
+const DEPARTURE = 20;
 const SHARED = 0.27;
 const HOLD = 15.4;
-const AWAY = 0.00011;
-const PACE = 0.10;
+const AWAY = 0.000227;
+const PACE = 0.0955;
 const PACE_HOURS = 200;
 const LEAN = 0.75;
 
