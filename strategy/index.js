@@ -7,6 +7,7 @@ import { createChallengerState, snapshotPreDrift, updateChallengerState } from '
 import { createDriftState, driftAlpha, driftConfidence, updateDriftState } from './drift.js';
 import { createJointBook } from './joint-book.js';
 import { createJointStep } from './joint-step.js';
+import { createLpStep } from './lp-step.js';
 import { createOverlay } from './overlay.js';
 import { createOwnDrifts } from './own-drift.js';
 import { solveL1QP } from './optimizer.js';
@@ -255,6 +256,8 @@ export function createStrategy() {
   const driftTilt = createDriftTilt();
   const tideStep = createTideStep();
   const jointStep = createJointStep();
+  const lpStep = createLpStep();
+  let isActive = false;
   const headStrategy = {
     onBar(hour) {
       for (let i = 0; i < M; i++) {
@@ -280,13 +283,15 @@ export function createStrategy() {
       }
       const final = joint.decide((hour.t / HOUR_MS) % 24, costs, book);
       const tilted = tilt.step(hour, final ? quantiseWeights(final) : book);
-      return overlay.decide(hour.t, costs, tilted, final !== null);
+      isActive = final !== null;
+      return overlay.decide(hour.t, costs, tilted, isActive);
     },
   };
   function onBar(hour) {
     own = readOwnDrifts(hour);
     const answer = tideStep.step(hour, costs, driftTilt(hour, headStrategy.onBar(hour)));
-    return jointStep(hour, answer, { tide: tideStep.tide, own }, costs);
+    const jointed = jointStep(hour, answer, { tide: tideStep.tide, own }, costs);
+    return lpStep(hour, jointed, { tide: tideStep.tide, own, tiltAlpha: driftTilt.alpha }, costs, isActive);
   }
   return { onBar };
 }
