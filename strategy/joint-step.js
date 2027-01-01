@@ -22,10 +22,10 @@ const AVERSION = 190; // per unit of hourly variance
 const DEPARTURE = 40; // aversion to the own variance of the distance from the answer before
 const SHARED = 0.27; // of the market's variance that counts: the steps before have paid for it already
 const HOLD = 15.4; // hours over which a trade has to earn its cost
-const AWAY = 0.000227; // hourly return asked of a unit of distance, on a path at its pace
+const AWAY = 0.00006; // hourly return asked of a unit of distance, on a path at its pace
 const PACE = 0.0955; // mean distance aimed at
 const PACE_HOURS = 200; // hours that the pace counts for at the start
-const LEAN = 0.75; // how far the answer goes towards the book
+const LEAN = 0.82; // how far the answer goes towards the book
 
 /** Returns a function from a closed hour, the answer before, two readings of the hour and the costs of a trade to the answer moved. */
 export function createJointStep() {
