@@ -1,5 +1,4 @@
 import { createCurrents } from './currents.js';
-import { createReconciliation } from './reconcile.js';
 import { settle } from './descent.js';
 import { createFeatState } from './feat-state.js';
 import { SYMBOLS } from './universe.js';
@@ -12,12 +11,12 @@ const OWN = 0.3;
 const OWN_NEXT = 0.28;
 const CURRENTS = 0.17;
 const TRUST = 0.17;
-const AVERSION = 190;
+const AVERSION = 240;
 const DEPARTURE = 40;
 const SHARED = 0.27;
 const HOLD = 15.4;
-const AWAY = 0.000227;
-const PACE = 0.0955;
+const AWAY = 0.00011;
+const PACE = 0.10;
 const PACE_HOURS = 200;
 const LEAN = 0.75;
 
@@ -107,7 +106,6 @@ function projectGross(d, u, h, B, a, v, fee, pr, sF, sC) {
 }
 
 export function createJointStep() {
-  const reconcile = createReconciliation();
   const currents = createCurrents(), feat = createFeatState();
   const Q = new Float64Array(M * M), a = new Float64Array(M), book = new Float64Array(M), w = new Float64Array(M);
   const trade = new Float64Array(M), barsArr = new Array(M);
@@ -201,7 +199,6 @@ export function createJointStep() {
   }
 
   return (hour, answer, { tide, own }, costs) => {
-    reconcile.observe(hour);
     for (let i = 0; i < M; i++) barsArr[i] = hour.bars[SYMBOLS[i]];
     currents.observe(barsArr);
     const pred = feat.step(hour, tide, own, currents);
@@ -215,6 +212,6 @@ export function createJointStep() {
       held = next;
       base = move();
     }
-    return reconcile.decide(tide, own, currents, costs, refine(pred, base, tide, own, costs), pred);
+    return refine(pred, base, tide, own, costs);
   };
 }
