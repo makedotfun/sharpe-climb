@@ -17,7 +17,7 @@ const DEPARTURE = 40;
 const SHARED = 0.27;
 const HOLD = 15.4;
 const AWAY = 0.000227;
-const PACE = 0.0955;
+const PACE = 0.2;
 const PACE_HOURS = 200;
 const LEAN = 0.75;
 
@@ -27,7 +27,7 @@ const V_JENSEN = 1.32;
 const W_BASE_F = 0.15;
 const F_JENSEN = 0.92;
 const FIRST_STEP = 0.15;
-const RISK = 148;
+const RISK = 200;
 const PULL = 122;
 const L2_TRADE = 160;
 const R_AWAY = 6.5;
