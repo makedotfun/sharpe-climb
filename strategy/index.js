@@ -6,11 +6,15 @@ import { applyAdaptiveBand, stepChallengerQP } from './challenger.js';
 import { createChallengerState, snapshotPreDrift, updateChallengerState } from './challenger-state.js';
 import { createDriftState, driftAlpha, driftConfidence, updateDriftState } from './drift.js';
 import { createJointBook } from './joint-book.js';
+import { createJointStep } from './joint-step.js';
 import { createOverlay } from './overlay.js';
+import { createOwnDrifts } from './own-drift.js';
 import { solveL1QP } from './optimizer.js';
 import { baseStressCovariance, stressCovariance } from './risk.js';
+import { createTideStep } from './tide-step.js';
 import { createTilt } from './tilt.js';
 import { FEE_BPS, REFERENCE_TRADE_USDC, SLIPPAGE_BPS, SYMBOLS } from './universe.js';
+import { createDriftTilt } from './drift-tilt.js';
 
 const M = SYMBOLS.length;
 const GRID = 1000000;
@@ -232,7 +236,9 @@ function blendReference(holder, drift, headVec, chalVec, weight, costs, tUse, la
 export function createStrategy() {
   const joint = createJointBook();
   const tilt = createTilt();
-  const overlay = createOverlay();
+  const readOwnDrifts = createOwnDrifts();
+  let own = null; // the reading of the hour: made once, used by all steps that need it
+  const overlay = createOverlay(() => own);
   const estimate = createForecast(joint);
   const execute = createExecution();
   const baseline = createBaselineSleeve();
@@ -246,7 +252,10 @@ export function createStrategy() {
   let rawHead = null;
   let book = {};
 
-  return {
+  const driftTilt = createDriftTilt();
+  const tideStep = createTideStep();
+  const jointStep = createJointStep();
+  const headStrategy = {
     onBar(hour) {
       for (let i = 0; i < M; i++) {
         const bar = hour.bars[SYMBOLS[i]];
@@ -274,4 +283,10 @@ export function createStrategy() {
       return overlay.decide(hour.t, costs, tilted, final !== null);
     },
   };
+  function onBar(hour) {
+    own = readOwnDrifts(hour);
+    const answer = tideStep.step(hour, costs, driftTilt(hour, headStrategy.onBar(hour)));
+    return jointStep(hour, answer, { tide: tideStep.tide, own }, costs);
+  }
+  return { onBar };
 }

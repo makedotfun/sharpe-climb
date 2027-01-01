@@ -2,6 +2,9 @@
 // Extracts GLS beta-adjusted cross-sectional returns and cross-sectionally demeaned pool depth trends,
 // adapts component weights online via causal t-statistics, and solves a cost-aware L1 trust-region QP
 // inside a strict L1 ball around the base strategy book.
+import { createBothDrifts } from './both-drifts.js';
+import { cheapest, distance, grossOf, settle } from './descent.js';
+import { createLean } from './lean.js';
 import { SYMBOLS } from './universe.js';
 
 const { abs, exp, log, max, min, sqrt, LN2 } = Math;
@@ -24,75 +27,21 @@ const DEP_FAST_HL = 14;
 const DEP_SLOW_HLS = [72, 168];
 const DEP_WTS = [0.40, 0.60];
 
-const eval1D = (x, a, v, k, held, pTr, center, pGr) => 0.5 * v * x * x - a * x + k * abs(x - held) + pTr * abs(x - center) + pGr * abs(x);
-const l1Dist = (a, b) => { let s = 0; for (let i = 0; i < M; i++) s += abs(a[i] - b[i]); return s; };
-const l1Norm = (a) => { let s = 0; for (let i = 0; i < M; i++) s += abs(a[i]); return s; };
-
-function solve1D(a, v, k, held, pTr, center, pGr) {
-  const pts = [0, held, center];
-  let bestX = held, bestVal = eval1D(held, a, v, k, held, pTr, center, pGr);
-  for (let i = 0; i < 3; i++) {
-    const val = eval1D(pts[i], a, v, k, held, pTr, center, pGr);
-    if (val < bestVal) { bestVal = val; bestX = pts[i]; }
-  }
-  pts.sort((x, y) => x - y);
-  const loArr = [-1, pts[0], pts[1], pts[2]], hiArr = [pts[0], pts[1], pts[2], 1];
-  const midArr = [pts[0] - 1, 0.5 * (pts[0] + pts[1]), 0.5 * (pts[1] + pts[2]), pts[2] + 1];
-  for (let r = 0; r < 4; r++) {
-    if (hiArr[r] - loArr[r] < 1e-12) continue;
-    const mid = midArr[r];
-    const slope = k * (mid > held ? 1 : -1) + pTr * (mid > center ? 1 : -1) + pGr * (mid > 0 ? 1 : -1);
-    const x = max(loArr[r], min(hiArr[r], (a - slope) / v));
-    const val = eval1D(x, a, v, k, held, pTr, center, pGr);
-    if (val < bestVal) { bestVal = val; bestX = x; }
-  }
-  return bestX;
-}
-
-function solveQPInner(mu, sigma, k, held, center, pTr, pGr, initW) {
-  const w = Float64Array.from(initW);
-  for (let iter = 0; iter < 12; iter++) {
-    for (let i = 0; i < M; i++) {
-      let off = 0;
-      for (let j = 0; j < M; j++) if (j !== i) off += sigma[i][j] * w[j];
-      w[i] = solve1D(mu[i] - LAMBDA * off, LAMBDA * sigma[i][i], k[i], held[i], pTr, center[i], pGr);
-    }
-  }
-  return w;
+// The base book is the centre: the price on the distance from it is the lowest that keeps the move within the cap.
+function solveTrustQP(mu, sigma, trade, held, book) {
+  const Q = new Float64Array(M * M), problem = { Q, a: mu, held, trade, book };
+  for (let i = 0; i < M; i++) for (let j = 0; j < M; j++) Q[i * M + j] = LAMBDA * sigma[i][j];
+  const w = held.slice();
+  cheapest(w, (away) => settle(w, problem, away), (x) => distance(x, book) <= CAP);
+  return clampToBall(w, book, CAP);
 }
 
 function clampToBall(w, center, cap) {
-  const d = l1Dist(w, center);
+  const d = distance(w, center);
   if (d > cap) { const sc = cap / d; for (let i = 0; i < M; i++) w[i] = center[i] + sc * (w[i] - center[i]); }
-  const g = l1Norm(w);
+  const g = grossOf(w);
   if (g > 1) { const sc = 1 / g; for (let i = 0; i < M; i++) w[i] *= sc; }
   return w;
-}
-
-function solveGross(mu, sigma, k, held, center, pTr) {
-  let w = solveQPInner(mu, sigma, k, held, center, pTr, 0, held);
-  if (l1Norm(w) <= 1) return w;
-  let lo = 0, hi = 2e-4;
-  while (l1Norm(solveQPInner(mu, sigma, k, held, center, pTr, hi, w)) > 1 && hi < 0.05) { lo = hi; hi *= 2; }
-  for (let r = 0; r < 10; r++) {
-    const mid = 0.5 * (lo + hi);
-    w = solveQPInner(mu, sigma, k, held, center, pTr, mid, w);
-    if (l1Norm(w) > 1) lo = mid; else hi = mid;
-  }
-  return solveQPInner(mu, sigma, k, held, center, pTr, hi, w);
-}
-
-function solveTrustQP(mu, sigma, k, held, center) {
-  let w = solveGross(mu, sigma, k, held, center, 0);
-  if (l1Dist(w, center) <= CAP) return clampToBall(w, center, CAP);
-  let lo = 0, hi = 2e-4;
-  while (l1Dist(solveGross(mu, sigma, k, held, center, hi), center) > CAP && hi < 0.05) { lo = hi; hi *= 2; }
-  for (let r = 0; r < 10; r++) {
-    const mid = 0.5 * (lo + hi);
-    w = solveGross(mu, sigma, k, held, center, mid);
-    if (l1Dist(w, center) > CAP) lo = mid; else hi = mid;
-  }
-  return clampToBall(solveGross(mu, sigma, k, held, center, hi), center, CAP);
 }
 
 function computeGlsResiduals(r, covMat, varSlow, nObs) {
@@ -170,7 +119,7 @@ function addWeightedSignal(muV2, sigList, baseWts, pnlArr, varArr, scale, floorW
 
 function quantiseGuarded(vec, headBook) {
   if (!vec.every(Number.isFinite)) return headBook;
-  const g = l1Norm(vec), sc = g > 1 ? 1 / g : 1, out = {};
+  const g = grossOf(vec), sc = g > 1 ? 1 / g : 1, out = {};
   let moveQ = 0;
   for (let i = 0; i < M; i++) {
     const q = Math.trunc(vec[i] * sc * GRID);
@@ -219,8 +168,8 @@ function updateDepthState(st, xLogD) {
   }
 }
 
-/** Create causal trust-region overlay state for fast-drift and pool liquidity-flow alpha. */
-export function createOverlay() {
+/** Create causal trust-region overlay state for fast-drift and pool liquidity-flow alpha; readOwnDrifts gives own-drift.js's reading of an hour. */
+export function createOverlay(readOwnDrifts) {
   const st = {
     lpPrev: new Float64Array(M),
     varSlow: new Float64Array(M).fill(1e-4),
@@ -239,11 +188,14 @@ export function createOverlay() {
     tmpDiff: new Float64Array(M),
     nObs: 0,
   };
-  let held = new Float64Array(M), ready = false, carried = false, hasHeld = false, elapsed = -1;
+  const lean = createLean(readOwnDrifts), both = createBothDrifts(readOwnDrifts);
+  let sigma = null, held = new Float64Array(M), ready = false, carried = false, hasHeld = false, elapsed = -1;
 
   function observe(hour, lp) {
     const logD = new Float64Array(M), xLogD = new Float64Array(M);
     let filled = false, meanD = 0;
+    lean.observe(hour);
+    both.observe(hour, lp);
     for (let i = 0; i < M; i++) {
       const bar = hour.bars[SYMBOLS[i]];
       if (bar.filled) filled = true;
@@ -274,7 +226,7 @@ export function createOverlay() {
     const hVec = Float64Array.from(SYMBOLS, (s) => headBook[s] || 0);
     if (!hasHeld) { held.set(hVec); hasHeld = true; }
     if (elapsed === 0 || ((hourT / HOUR_MS) % 24) % EVERY === 0) {
-      const sigma = buildCovariance(st.covMat, st.varFast, st.varSlow);
+      sigma = buildCovariance(st.covMat, st.varFast, st.varSlow);
       const muV2 = new Float64Array(M), muEff = new Float64Array(M);
       addWeightedSignal(muV2, st.prevMom, MOM_WTS, st.momPnl, st.momVar, MOM_SCALE, 0.05, 0.70, st.covMat);
       addWeightedSignal(muV2, st.prevDep, DEP_WTS, st.depPnl, st.depVar, DEP_SCALE, 0.0, 0.65, st.covMat);
@@ -289,7 +241,7 @@ export function createOverlay() {
     } else {
       held = clampToBall(held, hVec, CAP);
     }
-    return quantiseGuarded(held, headBook);
+    return both.decide(lean.decide(quantiseGuarded(held, headBook), costs), sigma, costs);
   }
 
   return { observe, decide };
