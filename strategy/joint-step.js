@@ -7,6 +7,7 @@
 // every unit of distance from that answer. The price rises and falls with the distance used so far on the path, so that the
 // mean distance stays near PACE.
 import { createCurrents } from './currents.js';
+import { createExitReserve } from './exit-reserve.js';
 import { settle } from './descent.js';
 import { SYMBOLS } from './universe.js';
 
@@ -29,6 +30,7 @@ const LEAN = 0.75; // how far the answer goes towards the book
 
 /** Returns a function from a closed hour, the answer before, two readings of the hour and the costs of a trade to the answer moved. */
 export function createJointStep() {
+  const reserve = createExitReserve();
   const currents = createCurrents(), Q = new Float64Array(M * M), a = new Float64Array(M), book = new Float64Array(M), w = new Float64Array(M);
   let held = null, used = PACE_HOURS * PACE, hours = PACE_HOURS;
 
@@ -74,6 +76,6 @@ export function createJointStep() {
     const next = settle(Float64Array.from(from), { Q, a, held: from, trade: costs.map((c) => c / HOLD), book }, AWAY * pace * pace);
     if (!next.every(Number.isFinite)) return answer;
     held = next;
-    return move();
+    return reserve(move(), tide, own, currents.drift, costs);
   };
 }
