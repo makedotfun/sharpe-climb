@@ -272,5 +272,6 @@ export function createDriftTilt(options = {}) {
     return nudge(hour, answer, SYMBOLS.map((s, i) => costOf(i, hour.bars[s])), ready);
   };
   nudged.guard = pace;
+  nudged.alpha = sig.alpha;
   return nudged;
 }
