@@ -17,6 +17,14 @@ distance is spent in the lowest-risk directions; the answer goes 0.54
 of the way to the joint book instead of 0.75, which keeps the mean move
 inside one step. The tilt step's aversion rises 27 -> 60 to match.
 
+The joint step's own risk price also rises (`RISK` 148 -> 220). Its
+whole-book aversion was raised above, but the gradient term that
+prices the book's own variance inside the step still used the older,
+lower price, so the step kept positions whose variance the raised
+aversion would not have bought. Pricing that variance at 220 shrinks
+the book selectively, in the directions where variance is dearest,
+rather than scaling it down evenly.
+
 On the 32 public sample paths against the current head this moves the
 book by about 0.093 on average and raises the Sharpe ratio there, also
 at doubled costs; the samples are in-sample, so that number proves
