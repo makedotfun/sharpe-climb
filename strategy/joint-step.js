@@ -11,7 +11,7 @@ const TIDE = 0.32;
 const OWN = 0.3;
 const OWN_NEXT = 0.28;
 const CURRENTS = 0.17;
-const TRUST = 0.17;
+const TRUST = 0.19;
 const AVERSION = 280;
 const DEPARTURE = 20;
 const SHARED = 0.27;
@@ -22,13 +22,13 @@ const PACE_HOURS = 200;
 const LEAN = 0.54;
 
 const W_ENS = 0.05;
-const W_BASE_V = 0.1;
+const W_BASE_V = 0;
 const V_JENSEN = 1.32;
 const W_BASE_F = 0.15;
 const F_JENSEN = 0.92;
 const FIRST_STEP = 0.15;
 const RISK = 220;
-const PULL = 122;
+const PULL = 75;
 const L2_TRADE = 160;
 const R_AWAY = 6.5;
 const R_BACK = 13;
@@ -40,7 +40,7 @@ const BOOST = 0.025;
 const SLOPE = -0.3;
 const RES_BASE = 1.1;
 const RES_DYN = 4;
-const RES_DECAY = 135;
+const RES_DECAY = 60;
 
 function kink(s, v, m, b, c, p, g) {
   let x = m, y = 0, z = -b;

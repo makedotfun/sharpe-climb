@@ -32,3 +32,23 @@ nothing by itself. The reason for the change is that a stale overlay
 cannot track a book that itself moves every hour, and the late steps
 were leaving most of their allowed step unused while carrying more
 variance than their forecasts pay for.
+
+A further step in the same direction, in the last layers. The reconcile
+step charged for leaving the reference book at a tracking price
+(`TRACKING` 102) that mostly duplicated its whole-book aversion, and its
+distance price was blind to how strong the forecast was: the same price
+in a quiet hour as in an hour where every reading agrees. This change
+halves the tracking price to 50 and lets the distance price fall with
+the forecast strength the step already measures, so the allowed move is
+spent where the signal is strongest. In the joint step the refine
+stage's pull back to the previous book (`PULL` 122 -> 75) and the
+reserve decay (`RES_DECAY` 135 -> 60) both held the book to stale
+positions, the base-variance blend (`W_BASE_V` 0.1 -> 0) diluted the
+feature model's variance with a slower reading, and the trust in the
+book before (`TRUST` 0.17 -> 0.19) was a little low; the tilt step's
+own-variance tail (`OWN_TAIL` 1.2 -> 0.8) overpriced variance to come.
+
+On the 32 public sample paths against the current head the whole change
+now moves the book by about 0.095 on average, mean gross 0.68, turnover
+0.96x the head's, and the Sharpe gain there is also positive at doubled
+costs; the samples are in-sample and prove nothing by themselves.
