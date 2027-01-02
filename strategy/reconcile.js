@@ -10,13 +10,13 @@ const GRID = 1e6;
 const WINDOW = 504;
 const HORIZON = 13;
 const WHOLE = 135;
-const TRACKING = 102;
+const TRACKING = 51;
 const FACTOR = 0.65;
-const IMPACT = 95;
-const HEDGE = 0.09;
-const RATE = 0.00157;
+const IMPACT = 60;
+const HEDGE = 0.036;
+const RATE = 0.0011304;
 const HISTORY = 60;
-const AIM = 0.091;
+const AIM = 0.095;
 // Guard rail for a single path. The rule limits the mean over all
 // paths to 0.10. The controller aims for 0.091 across differing paths.
 const PER_HOUR = 0.14;
@@ -150,7 +150,7 @@ function forecast({ reading, a, sigma, gap, pred, noise, factor }, tide, filtere
     const systematic = factor * pred.beta[i] * pred.beta[i];
     noise[i] = 1.32 * pred.varP[i] + 0.15 * systematic;
     const arithmetic = pred.mu[i] + 0.5 * (noise[i] + systematic);
-    a[i] += 0.33 * (arithmetic - a[i]) + 0.04 * tide.betas[i] * reading.market;
+    a[i] += 0.5 * (arithmetic - a[i]) + 0.04 * tide.betas[i] * reading.market;
     energy += (a[i] / sigma[i]) ** 2 / N;
   }
   return clip((sqrt(energy) - 0.12) / 0.047, 2.5);

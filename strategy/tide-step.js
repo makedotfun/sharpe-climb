@@ -11,7 +11,7 @@ const M = SYMBOLS.length;
 const REACH = 0.14; // most distance in any hour; the price below keeps the mean well under it
 const DISTANCE_PRICE = 4e-4; // an hour, for a unit of weight away from the book before
 const DEPARTURE = 300; // aversion to the own variance of the departure
-const AVERSION = 110; // to the variance of the whole book
+const AVERSION = 180; // to the variance of the whole book
 const OWN_AHEAD = 1.2, MARKET_AHEAD = 1.1; // variance to come per unit of the measured one
 const EARN_HOURS = 10; // in which a trade has to earn its cost
 const SIZES = [0.01, 0.005, 0.0025];
