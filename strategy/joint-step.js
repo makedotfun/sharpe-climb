@@ -3,6 +3,7 @@ import { createReconciliation } from './reconcile.js';
 import { settle } from './descent.js';
 import { createFeatState } from './feat-state.js';
 import { SYMBOLS } from './universe.js';
+import { createSignal } from './wick-var.js';
 
 const { abs, exp, max, min, pow, sqrt, trunc } = Math;
 const M = SYMBOLS.length;
@@ -17,7 +18,7 @@ const DEPARTURE = 40;
 const SHARED = 0.27;
 const HOLD = 15.4;
 const AWAY = 0.000227;
-const PACE = 0.0955;
+const PACE = 0.18;
 const PACE_HOURS = 200;
 const LEAN = 0.75;
 
@@ -27,8 +28,8 @@ const V_JENSEN = 1.32;
 const W_BASE_F = 0.15;
 const F_JENSEN = 0.92;
 const FIRST_STEP = 0.15;
-const RISK = 148;
-const PULL = 122;
+const RISK = 180;
+const PULL = 50;
 const L2_TRADE = 160;
 const R_AWAY = 6.5;
 const R_BACK = 13;
@@ -108,6 +109,7 @@ function projectGross(d, u, h, B, a, v, fee, pr, sF, sC) {
 
 export function createJointStep() {
   const reconcile = createReconciliation();
+  const signal = createSignal();
   const currents = createCurrents(), feat = createFeatState();
   const Q = new Float64Array(M * M), a = new Float64Array(M), book = new Float64Array(M), w = new Float64Array(M);
   const trade = new Float64Array(M), barsArr = new Array(M);
@@ -157,9 +159,9 @@ export function createJointStep() {
       exH += h[i] * B[i];
       const b2 = B[i] * B[i];
       const vPred = pred.varP[i] * V_JENSEN + FIRST_STEP * Fv * b2;
-      V[i] = (1 - W_BASE_V) * vPred + W_BASE_V * own.own[i];
+      V[i] = ((1 - W_BASE_V) * vPred + W_BASE_V * own.own[i]) * Math.exp(signal.sig[i]);
       const baseEns = TIDE * tide.drift[i] + OWN * own.drift[i] + OWN_NEXT * own.nextDrift[i] + CURRENTS * currents.drift[i];
-      D[i] = (1 - W_ENS) * pred.mu[i] + W_ENS * baseEns + 0.5 * (V[i] + Fv * b2);
+      D[i] = (1 - W_ENS) * pred.mu[i] + W_ENS * baseEns + 0.5 * (V[i] + Fv * b2) + signal.mu[i] * Math.sqrt(Math.max(1e-10, V[i]));
     }
     const av = RISK + PULL, sF = av * Fv, link = 0.75 * pred.pairLink * sqrt(V[2] * V[5]), sC = av * link;
     const price = P0 * exp(max(-3, min(3, (rUsed - PACE * rt) / SPAN)));
@@ -202,6 +204,7 @@ export function createJointStep() {
 
   return (hour, answer, { tide, own }, costs) => {
     reconcile.observe(hour);
+    signal.observe(hour);
     for (let i = 0; i < M; i++) barsArr[i] = hour.bars[SYMBOLS[i]];
     currents.observe(barsArr);
     const pred = feat.step(hour, tide, own, currents);
