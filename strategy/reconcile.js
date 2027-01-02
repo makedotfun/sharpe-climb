@@ -10,7 +10,7 @@ const GRID = 1e6;
 const WINDOW = 504;
 const HORIZON = 13;
 const WHOLE = 135;
-const TRACKING = 102;
+const TRACKING = 50;
 const FACTOR = 0.65;
 const IMPACT = 95;
 const HEDGE = 0.09;
@@ -190,7 +190,7 @@ function reconcile(problem, hours, spent) {
   const reserve = max(0, min(room, 2 * available));
   const premium = 1 + 1.3 * exp(-reserve / 0.95);
   const pace = (HISTORY * AIM + spent) / (HISTORY + hours);
-  const price = RATE * AIM * exp(clip(problem.cycle, 0.6) + 1.33 * (pace / AIM - 1)) * premium;
+  const price = RATE * AIM * exp(clip(problem.cycle, 0.6) + 1.33 * (pace / AIM - 1) - 0.3 * clip(problem.strength, 1.5)) * premium;
   const w = held.slice();
   cheapest(w, (more) => settle(w, problem, price + more), (x) => distance(x, book) <= limit);
   const target = grossOf(w) <= 1 ? w : book;
